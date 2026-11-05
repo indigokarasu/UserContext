@@ -10,7 +10,10 @@ choice. Do it once per setup.
   installed under (parent of `skills/`).
 - **Target file:** `<profile>/memories/USER.md`. Create it if missing.
 - **Host timezone:** read from the system (e.g. `timedatectl`). The schedule and
-  all date math use this zone.
+  all date math use this zone. Set `OCAS_TZ` (an IANA name) in the environment or
+  the profile `.env` to override it. Set it explicitly in containers, where
+  `/etc/localtime` is often a plain file and detection falls back to a fixed
+  UTC offset that ignores DST.
 
 ## 2. Discover capabilities
 

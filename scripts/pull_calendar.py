@@ -9,11 +9,11 @@ Why it was retired (2026-09-30 10khr critique):
   1. D9 hazard. It had no argument handling at all, so `--help` performed a
      real authenticated 6-query Google Calendar pull and printed the owner's
      events. Probing a script for usage must never touch a live account.
-  2. DST correctness. It hardcoded a fixed UTC offset and so
-     mis-filed every event by an hour for half the year. Its own
+  2. DST correctness. It hardcoded a fixed UTC offset and so mis-filed every
+     event by an hour for half the year. Its own
      reference (references/cron-calendar-access.md) warns: "Use the correct
      offset for the TARGET date, not today's date" — which this file did not
-     do. _ucal_run.py resolves the zone via zoneinfo instead.
+     do. _ucal_run.py resolves the host zone at runtime via zoneinfo instead.
   3. Duplication. Two copies of the same query/dedup logic meant a fix to one
      silently did not apply to the other, which is how the DST defect survived.
 

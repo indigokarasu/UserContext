@@ -117,7 +117,9 @@ Paths are **profile-relative**, never hardcoded to one machine:
   `USER.md`; if neither exists, create `<profile>/memories/USER.md`.
 - **Timezone:** resolve the host timezone at runtime (e.g. `timedatectl` / system
   clock). Date math for yesterday/today/tomorrow uses the host's local day, never
-  an assumed zone.
+  an assumed zone. Set `OCAS_TZ` to an IANA name (e.g. `Europe/Berlin`), in the
+  environment or the profile `.env`, to override the detected zone. The bundled
+  scripts resolve it via `scripts/_ucenv.py` `host_tz()`.
 
 ## Size budget (hard cap — never exceed)
 
@@ -287,12 +289,12 @@ The `## Daily Context` block, written into USER.md exactly as:
       every project/travel fact before using it**: a fact whose `valid_until` has
       passed (e.g. a dated trip or time-boxed project) is expired and must
       not drive today's theme, even while it is still flagged `status=active`.
-      "Currently recorded" does not mean "currently true". **On this box the trap is
-      concrete**: Chronicle's `active_project` fact reads "Owner is in <City> from
-      <date> to <date> for <project>" and
-      carries `status=active` with `valid_until=NULL`, because the date range lives
-      *inside the value string* and not in a validity column. It still surfaced as the
-      week theme ("<meeting> Mon; <City>") weeks after the window closed. Read the date
+      "Currently recorded" does not mean "currently true". **The trap is
+      concrete**: a Chronicle `active_project` fact can read "Owner is in <City>
+      from <date> to <date> for <project>" and carry `status=active` with
+      `valid_until=NULL`, because the date range lives *inside the value string*
+      and not in a validity column. Such a fact keeps surfacing as the week theme
+      ("<meeting> Mon; <City>") weeks after the window closed. Read the date
       range out of the value and compare it to today; a NULL `valid_until` is not a
       licence to treat a dated trip as live. The durable replacement for that theme is
       the project name (`<project name>`), which stays accurate when the trip does not.

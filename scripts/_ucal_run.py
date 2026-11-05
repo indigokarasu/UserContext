@@ -42,20 +42,17 @@ import os
 import json
 from datetime import datetime, timedelta
 
-# Make google_auth_mcp importable on this box (profile scripts, then shared).
-for p in (os.path.expanduser('~/.hermes/profiles/<profile>/scripts'), os.path.expanduser('~/.hermes/scripts')):
+from _ucenv import get as envget, profile_root, host_tz
+
+# Make google_auth_mcp importable (active profile's scripts, then shared).
+for p in (os.path.join(profile_root(), 'scripts'), os.path.expanduser('~/.hermes/scripts')):
     if os.path.isdir(p) and p not in sys.path:
         sys.path.insert(0, p)
 
-try:
-    from zoneinfo import ZoneInfo
-    TZ = ZoneInfo('<host-tz>')
-except Exception:
-    from datetime import timezone
-    TZ = datetime.now().astimezone().tzinfo
+# Host timezone, resolved at runtime; OCAS_TZ overrides (see _ucenv.host_tz).
+TZ = host_tz()
 
 from google_auth_mcp import get_service
-from _ucenv import get as envget
 
 CALENDARS = [
     envget('OCAS_OPERATOR_EMAIL'),  # operator primary

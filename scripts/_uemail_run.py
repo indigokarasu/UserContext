@@ -54,10 +54,10 @@ def main():
     args = ap.parse_args()
 
     # Defer the auth import so a missing dep is a degraded run, not a traceback.
-    sys.path.insert(0, os.path.expanduser('~/.hermes/profiles/<profile>/scripts'))
     try:
+        from _ucenv import get as envget, profile_root
+        sys.path.insert(0, os.path.join(profile_root(), 'scripts'))
         from google_auth_mcp import get_gmail_service
-        from _ucenv import get as envget
         svc = get_gmail_service(account=envget('OCAS_OPERATOR_EMAIL'))
     except Exception as e:
         print(json.dumps({"DEGRADED": str(e)}))

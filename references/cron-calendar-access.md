@@ -92,7 +92,7 @@ installed**, so running a helper with plain `python3 script.py` fails with:
 
 Run helper scripts with the Hermes virtualenv interpreter instead:
 
-    <hermes-venv>/bin/python ~/.hermes/profiles/<profile>/skills/ocas-usercontext/scripts/_ucal_run.py
+    <hermes-venv>/bin/python $HERMES_HOME/skills/ocas-usercontext/scripts/_ucal_run.py
     # alternative: <hermes-venv>/bin/python
 
 The same applies to the Gmail helper (`scripts/_uemail_run.py` in this skill, run
@@ -108,8 +108,9 @@ Calendar API returns times in the event's own timezone (often UTC with `Z`
 suffix). Naive parsing shows UTC as if local.
 
 ```python
-from datetime import datetime, timezone, timedelta
-TZ = host_tz()  # resolved at runtime, never hardcoded
+from datetime import datetime
+from _ucenv import host_tz  # run from this skill's scripts/ dir (or add it to sys.path); OCAS_TZ overrides
+TZ = host_tz()  # host zone resolved at runtime, never a hardcoded zone
 
 raw = ev['start']['dateTime']
 if raw.endswith('Z'):
@@ -131,8 +132,10 @@ showing on both the primary and a shared calendar). Deduplicate by matching
 
 ## DST Offset
 
-Use the correct offset for the **target date**, not today's date:
-- Use the IANA zone's offset for that date (zoneinfo), never a fixed one.
+Use the correct offset for the **target date**, not today's date. A fixed
+`timezone(timedelta(hours=N))` is wrong for half the year wherever DST applies;
+use the IANA zone from `host_tz()` (or `OCAS_TZ`) so each date gets its own
+offset.
 
 ## See Also
 

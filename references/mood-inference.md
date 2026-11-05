@@ -82,7 +82,7 @@ email):
 [INTERACTION/imessage]  Warm, joking thread with a friend in the evening
 [OUTCOME/email]         Rejection re: <topic A>
 [OUTCOME/imessage]      Same rejection mentioned to a friend by text -> DEDUP, one signal
-[OUTCOME/email]         Confirmation: flight booked
+[OUTCOME/email]         Confirmation: booking for <topic B>
 [STANDING/memory]       <topic A> in progress (interpret <topic A> signals through this)
 [trajectory]            Yesterday's mood was "dejected about <topic A>" -> persists
 ```

@@ -7,3 +7,4 @@ __pycache__/
 *.pyc
 new_context.md
 *stderr.log
+*.log
