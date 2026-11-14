@@ -112,6 +112,12 @@ Paths are **profile-relative**, never hardcoded to one machine:
 - **Profile root:** the active Hermes profile directory. Resolve from
   `$HERMES_HOME` if set; otherwise it is the directory this skill is installed
   under (the parent of `skills/`).
+- **Target override (this install, 2026-11-13):** when the job prompt names a target file, write the
+  block there instead, as the whole file, and never touch USER.md. Read the previous block (for
+  mood/location trajectory) from that file too, and read every USER.md mention in `references/`
+  as that file. Reason: USER.md loads into every session including cron, and public-posting cron
+  jobs turned the block's calendar entries into a public post. A plugin now shows the target
+  file to interactive sessions only.
 - **Target file:** `<profile>/memories/USER.md`. (Note: under `memories/`, not the
   profile root.) If `memories/USER.md` does not exist, check the profile root for a
   `USER.md`; if neither exists, create `<profile>/memories/USER.md`.
