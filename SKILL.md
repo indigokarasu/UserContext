@@ -17,6 +17,16 @@ metadata:
   hermes:
     tags: [context, daily, cron]
     category: infrastructure
+    config:
+      - key: OCAS_TZ
+        description: IANA timezone name (e.g. America/Los_Angeles) overriding host-detected zone; set in environment or profile .env
+        default: host local zone
+      - key: OCAS_OPERATOR_EMAIL
+        description: Operator's Google account; primary Calendar/Gmail account for the 3-day pull
+        default: unset — the pull degrades honestly
+      - key: OCAS_FAMILY_CALENDAR_ID
+        description: Family calendar ID shared with the agent fallback account
+        default: unset — family events absent
 includes:
   - references/**
 triggers:
@@ -54,11 +64,7 @@ modes and conflating them is this skill's classic defect:
 | Week theme | **Summarized** | The week's SCHEDULE shape in one line. |
 | Mood | **Inferred** | INTERACTION *tone* and OUTCOME *weight*, from any channel — NOT the schedule. |
 
-The most common defect in this skill's history is **inferring mood from the
-calendar** ("lunch reservation" → "anticipation for lunch"). A scheduled event is not
-a feeling. Mood comes from how the owner *interacted* (affective TONE) and what *outcomes* landed. The same rule applies to session *subjects*: a session ABOUT a topic is not the owner feeling that topic -- never convert a discussed subject into a mood. Transactional, security, travel, purchase, and notification emails are not emotional evidence by themselves: never convert an alert or risk topic into `worried`, `anxious`, or similar without explicit affective language from the owner or a clearly affective interaction.
-If interaction and outcome signal is thin, the correct mood is `quiet (low signal)`,
-not an invention.
+**The classic defect:** inferring mood from the calendar ("lunch reservation" → "anticipation for lunch"). A scheduled event is not a feeling — mood comes from interaction tone and outcome weight only (see `references/mood-inference.md`, the rule that matters most). A discussed subject is never a mood, and transactional, security, travel, purchase, and notification email is not emotional evidence without explicit affective language from the owner. Thin signal → `quiet (low signal)`, never an invention.
 
 ## Signal categories (extensible — discover, classify, don't assume)
 
@@ -68,12 +74,7 @@ At the start of every run, enumerate *all* available signal tools, classify each
 into the categories below, and use them. A category with no source is simply
 absent; the run degrades, it never aborts.
 
-| Category | What it yields | Example sources (any subset, setup-dependent) | If no source |
-|----------|----------------|-----------------------------------------------|--------------|
-| **SCHEDULE** | Planned events; day bullets, week theme, location | calendar (google/CalDAV/MCP); reservations & confirmations embedded in mail or messages | No day bullets from schedule; bullets may be `No schedule source`. |
-| **INTERACTION** | How the owner is communicating now → mood *tone* | agent sessions (`session_search`); **personal messaging — iMessage, Slack, WhatsApp, Signal, SMS, Discord**; email threads | No tone signal; mood leans on OUTCOME, else `quiet (low signal)`. |
-| **OUTCOME** | Discrete results that landed → mood *weight* | email; **any messaging channel** ("got the offer", a cancellation); calendar RSVPs | No outcome signal for mood. |
-| **STANDING** | Durable context for interpretation; location | `memory`, a context engine (e.g. chronicle), a notes store | Location may be `unknown`; no standing-context interpretation. |
+**The four categories:** SCHEDULE → day bullets, week theme, location; INTERACTION → mood tone (how the owner communicates now); OUTCOME → mood weight (discrete results that landed); STANDING → durable interpretation context (active travel, standing situations). Full mapping, channel examples, dedup discipline, and the degradation matrix: `references/data-sources.md`.
 
 Rules:
 
@@ -133,66 +134,38 @@ USER.md is a **context file**: the agent harness truncates it (keeps head + tail
 drops the middle) if it exceeds the effective `context_file_max_chars`. A truncated
 USER.md can silently lose the Daily Context block or corrupt another section, so
 the block must be sized so the **whole file** stays under the cap. This is a hard
-limit; the word budget below is only a soft target underneath it.
+limit; the 300-word target below is only a soft target underneath it.
 
-Resolve the cap for THIS setup, in order (do not assume a number):
+**Step 1b — resolve the cap** (do not assume a number):
 
 1. Explicit `context_file_max_chars` in the active config — wins if set.
 2. Else dynamic: `max(20000, min(context_length * 0.24, 500000))` chars, derived
    from the loading model's context window (~4 chars/token x 6% of the window).
+3. `user_char_limit` (config.yaml `memory.user_char_limit`) is the *memory-tool*
+   cap: over it, `tools.memory_tool` warns and blocks further additions.
 
-**Cron-mode measurement pitfall:** When this skill runs as a cron job,
-`execute_code` is BLOCKED (returns a cron-mode refusal, even for pure-Python
-string math). Do NOT use it to measure `OTHER`/total chars. Instead write a tiny
-Python snippet via `write_file` and run it through `terminal` (open the file,
-`find("## Daily Context")`, sum the lengths of everything else, compare to cap).
-The calendar step documents the same constraint in
-`references/cron-calendar-access.md`. Always read the actual `context_file_max_chars`
-value from config; on the author's box it resolves to `12000`, not the dynamic
-default.
+Set `effective_cap = min(context_file_max_chars, user_char_limit)` — read
+`user_char_limit` from the same config.yaml the skill already reads
+(`memory.user_char_limit`, falling back to root config.yaml); if unset, fall back
+to `context_file_max_chars` — do not assume 1375. The two caps are independent
+knobs and they can disagree (on the author's box: 12000 vs 1375); the stricter
+one always wins, and the memory-tool warning is the authoritative signal.
 
-**⚠️ TWO CAPS, ONE BINDING (confirmed 2026-09-29):** `context_file_max_chars`
-(12000 here) is the *harness* truncation cap — the agent loads USER.md and
-slices it if it overflows. `user_char_limit` (1375 here, set explicitly in
-config.yaml under `memory:`) is the *memory-tool* cap — `tools.memory_tool`
-warns "USER.md exceeds its char limit on load: N/1375" and **blocks further
-memory-tool additions**. They are independent knobs and they disagree on this
-box: 12000 vs 1375. The memory tool's warning fires on every session load while
-over, so the file must satisfy **both**, and the stricter one always wins.
+**Margin:** `margin = min(200, cap // 10)`, floored at 50 — never a flat 500 (at
+`cap = 1375`, `OTHER = 534` a flat 500 demands a 341-char block against a real
+730-char one, so that gate was unsatisfiable on every run). Block budget:
+`cap - OTHER - margin`, where OTHER is every section except `## Daily Context`.
+Re-compress until `OTHER + block <= cap`; if impossible, write the smallest valid
+block, warn, and leave every other section untouched — never trim another section
+to make room, and never let the file exceed the cap.
 
-Step 1b previously resolved only `context_file_max_chars`, wrote a block sized
-to 12000, and left the file at ~1500 chars — over the 1375 memory-tool limit,
-which then warned on every load and, because `daily-user-context` rewrites the
-block four times a day, produced an unbounded fix-loop: trim → usercontext
-expands → trim again.
-
-**Rule:** resolve BOTH caps in Step 1b and set
-`effective_cap = min(context_file_max_chars, user_char_limit)`. Read
-`user_char_limit` from the same config the skill already reads (profile
-config.yaml `memory.user_char_limit`, falling back to root config.yaml). If
-`user_char_limit` is unset, fall back to `context_file_max_chars` — do not
-assume 1375. Budget the block to `effective_cap - OTHER - margin` and re-compress
-until `OTHER + block <= effective_cap`. The memory-tool warning is the
-authoritative signal here: if it is firing, the cap is wrong, not the block.
-
-**⚠️ An inlined cron prompt OVERRIDES this section (confirmed 2026-09-29):**
-`daily-user-context` carries its own copy of the workflow inline in the job's
-`prompt` field, and it said "Enforce the skill's 12,000-character cap" while
-this SKILL.md said the same thing. A literal number in an inlined prompt beats
-any rule added to the skill file later, so a SKILL.md-only fix silently does
-nothing. **If the job's `prompt` mentions a cap, fix that string too** — read
-it with `hermes cron edit <id> --prompt` or edit the prompt in the registry. When
-installing this skill, do not let the installer's inlined prompt hardcode a cap
-literal; have it name Step 1b and let the skill resolve the number.
-
-**⚠️ Trimming the file is the wrong layer, and it will keep failing (confirmed
-2026-09-29):** four consecutive custodian passes trimmed USER.md to get under
-1375 (1388→1347→1516→…), and each time `daily-user-context` regenerated the
-block within 90 minutes because it sizes to the cap it was told about. If a
-memory-file overflow recurs after a trim, the producer's budget logic is the
-defect — stop trimming and fix the cap resolution. Two symptoms confirm this
-class: the file regrows faster than a human could edit it, and the enforcing
-limit is not the one the producer was given.
+**Cron mode:** `execute_code` is BLOCKED there (refusal, even for pure-Python string
+math). Measure via `write_file` + `terminal`: open USER.md, `find("## Daily Context")`,
+sum everything else, compare to cap. The cron prompt is inlined and does not read
+this SKILL.md — if `daily-user-context`'s prompt hardcodes a cap literal, fix that
+string too (`hermes cron edit <id> --prompt`); a SKILL.md-only fix silently does
+nothing. History, worked example, and the trim-loop pitfall:
+`references/size-budget.md`. Per-run gates: `references/validation.md`.
 
 Then, around the patch (Step 7):
 
@@ -242,17 +215,41 @@ The `## Daily Context` block, written into USER.md exactly as:
 
 ### Tomorrow (YYYY-MM-DD)
 - [event, max 12 words]
+
+### Example (filled)
+
+Given this ledger:
+- [INTERACTION/session] Short neutral logistics session this morning
+- [OUTCOME/email] Acceptance for <topic B> landed
+- [STANDING/memory] <topic A> project active through <valid_until>
+
+the block becomes:
+
+```markdown
+## Daily Context
+
+> Refreshed daily by the `ocas-usercontext` job. Do not manually edit; regenerate instead.
+
+### Snapshot (2026-11-13)
+**Mood:** relieved about <topic B>
+**Location:** unknown
+**Week:** <topic A> project push
+
+### Yesterday (2026-11-12)
+- Client review, 11:00
+
+### Today (2026-11-13)
+- Acceptance call, 14:00
+
+### Tomorrow (2026-11-14)
+- No scheduled events
 ```
+
+The mood line cites each dimension to a ledger signal; the week theme uses the active project because the dated standing fact's window has closed (see `references/mood-inference.md` Step 6).
 
 ### Compression rules
 
-- **Hard ceiling:** the whole USER.md must stay under the harness `context_file_max_chars` cap (see Size budget). This always wins over the word target.
-- Total block **under 300 words** (soft target, configurable; see Configuration). It costs context on every session.
-- Bullets: up to 3 per day, **max 12 words each**.
-- Mood: 1-3 dimensions, each `[label] about [topic]`; or `quiet (low signal)`.
-- Week: one line, max 10 words.
-- Empty calendar day → `No scheduled events`. Never fabricate an event.
-- No weather, no advice, no system/meta narration, **no em dashes** (chat renderers mangle them; use commas/periods).
+Hard ceiling first: whole USER.md under `context_file_max_chars` (Size budget), always wins over the word target. Then: block under 300 words (soft target); up to 3 bullets per day, max 12 words each; mood 1-3 dimensions each `[label] about [topic]` or `quiet (low signal)`; week theme one line, max 10 words; empty day → `No scheduled events`, never fabricated; no weather, no advice, no meta-narration, no em dashes, no markdown tables in the block.
 
 ## Generation workflow
 
@@ -337,13 +334,12 @@ skill should read intent from the job/config rather than hardcoding it.
 
 ## Runtime wiring (Hermes cron)
 
-If run by a cron whose prompt is **inlined** (the common Hermes pattern), the cron
-does not auto-read this SKILL.md. Then this skill is the **design** source of truth
-and the cron prompt is the **runtime** source of truth; a change in one not
-mirrored in the other is a silent divergence. When you change the workflow, format,
-or config here, mirror the essentials into the cron prompt. See
-`references/install.md` for how to instantiate the job on any box, and
-`references/constraints.md` for the divergence rationale.
+The cron prompt is **inlined** and does not auto-read this SKILL.md, so this skill
+is the **design** source of truth and the cron prompt is the **runtime** source of
+truth; a change in one not mirrored in the other is a silent divergence. When you
+change the workflow, format, or config here, mirror the essentials into the cron
+prompt. See `references/install.md` (job instantiation) and
+`references/constraints.md` (divergence rationale).
 
 ## When to Use
 
@@ -393,7 +389,19 @@ or config here, mirror the essentials into the cron prompt. See
 - [ ] If the job uses an inlined prompt, ensure it matches this skill's workflow.
 - [ ] Log to journal.
 
-## Support Files
+## Support files — when to read each
 
-- `scripts/_urecord_run.py` — waited runner for `chronicle_record.py` durable-outcome writes under chronicle.db lock contention (see Gotchas).
-- `scripts/pull_calendar.py` — 3-day calendar pull for ocas-usercontext cron job. Uses google_auth_mcp with fallback from the operator's token to the agent's token.
+| File | When to read |
+|------|--------------|
+| `scripts/_ucal_run.py` | Before the first cron run, and before touching the 3-day calendar pull: host-TZ windows, operator → agent OAuth fallback, cross-calendar dedup |
+| `scripts/_ucenv.py` | Before running any helper script: resolves profile root, `.env` keys (`OCAS_TZ`, `OCAS_OPERATOR_EMAIL`, `OCAS_FAMILY_CALENDAR_ID`), and the host timezone at runtime |
+| `scripts/_uemail_run.py` | When OUTCOME signal from Gmail is needed (last-48h metadata-only scan) |
+| `scripts/_urecord_run.py` | When `chronicle_record.py` writes hit `database is locked` under multi-writer load: raises the start-up busy bound to 120s, then runs the sanctioned script unchanged |
+| `scripts/pull_calendar.py` | Only for legacy callers that still name it — deprecated shim delegating to `_ucal_run.py`; update callers to the canonical name |
+| `references/data-sources.md` | When classifying a new signal source into SCHEDULE / INTERACTION / OUTCOME / STANDING |
+| `references/cron-calendar-access.md` | Before scheduling calendar pulls in cron mode; the OAuth fallback pattern and DST-offset handling |
+| `references/install.md` | When registering the `daily-user-context` job on a new setup (profile root, target file, schedule, `deliver`) |
+| `references/mood-inference.md` | Before inferring any mood dimension; the one rule (mood from interaction/outcome, never the calendar) and the worked examples |
+| `references/size-budget.md` | When a USER.md size overflow recurs: the two-caps history, the worked 1375/534 example, and the trim-loop pitfall |
+| `references/validation.md` | Every run, before finishing: the hard size/format/content/safety gates |
+| `references/constraints.md` | When a hard constraint needs restating (size cap, no fabrication, no calendar mood, no weather, no advice, no em dashes) |
