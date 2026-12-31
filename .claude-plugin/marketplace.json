@@ -1,0 +1,15 @@
+{
+  "name": "usercontext",
+  "description": "UserContext, from Indigo Karasu.",
+  "owner": {
+    "name": "Indigo Karasu"
+  },
+  "plugins": [
+    {
+      "name": "usercontext",
+      "source": "./",
+      "description": "Keeps a short, dated picture of the owner's day, with a week of memory behind it.",
+      "category": "productivity"
+    }
+  ]
+}

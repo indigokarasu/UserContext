@@ -1,5 +1,20 @@
 # Changelog
 
+## [3.5.0] (2026-12-31)
+
+Claude can install this now. It is a plugin as well as a skill.
+
+### Added
+- `.claude-plugin/`, so Claude Code and claude.ai can install from this repo
+- `references/claude.md`: where the picture lives when a session's disk does not last,
+  and how to feed it from connectors instead of the Google helpers
+
+### Changed
+- News the owner may not have seen (`seen` is null) no longer counts toward a mood. The
+  News line says so. On a mailbox that an assistant sorts, a read mark proves nothing
+- With no Hermes profile, the block goes to `daily-context.md` beside the stored picture
+  rather than into a new `~/.hermes`
+
 ## [3.4.0] (2026-12-31)
 
 The daily steps now run code. Before this, an agent followed eight steps of prose,

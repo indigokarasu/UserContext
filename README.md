@@ -47,6 +47,21 @@ in one private file (mode 600). The engine behind the mood,
 `scripts/usercontext.py`, takes categories only and refuses anything else. Read `references/code-and-gates.md`
 for that part and `SKILL.md` for the daily run.
 
+## In Claude
+
+It installs as a plugin. In Claude Code:
+
+```text
+/plugin marketplace add indigokarasu/UserContext
+/plugin install usercontext@usercontext
+```
+
+On claude.ai, add `indigokarasu/UserContext` as a marketplace under Customize,
+Plugins. Then read `references/claude.md`, because a Claude session forgets its
+disk and the picture needs somewhere to live.
+
+## Requirements
+
 You need Python 3.9 or later. The bundled calendar and mail pulls are for Google
 on a Hermes setup; any other calendar can be handed in as JSON.
 

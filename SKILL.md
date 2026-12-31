@@ -7,13 +7,14 @@ description: >
   yesterday/today/tomorrow bullets, inferred from whatever signal sources the
   setup exposes (calendar, session history, email, long-term memory). Use when
   the daily context block needs refreshing, when its scheduled job has failed,
-  or when the owner asks for a status snapshot. Keywords: daily context, user
+  when the owner asks for a status snapshot, or before an answer that depends
+  on what is going on in their day or week. Keywords: daily context, user
   snapshot, mood inference, USER.md update, personal briefing. NOT for weather,
   long-term planning, or advice.
 source: https://github.com/indigokarasu/UserContext
 metadata:
   author: Indigo Karasu (indigokarasu)
-  version: 3.4.0
+  version: 3.5.0
   hermes:
     tags: [context, daily, cron]
     category: infrastructure
@@ -47,6 +48,9 @@ or an invented mood does more harm than an admitted gap.
 Your part is reading: what a message or a mail means. Dates, time zones, memory
 between runs, mood wording, size, and writing the file are done by
 `scripts/daily.py`. Where this text and the code disagree, the code wins.
+
+In Claude (Claude Code, Cowork, claude.ai), read `references/claude.md` first.
+It says where the picture is kept and how to feed it without the Google helpers.
 
 ## The daily run
 
@@ -107,7 +111,8 @@ right "today" if a run was missed. Wiring: `references/install.md`.
 a friend getting in touch. Receipts, shipping notes, sign-in alerts, booking
 confirmations, newsletters, and surveys are not news. `seen` is false when the
 mail is unread and nothing they wrote mentions it, null when you cannot tell.
-News they have not seen is shown as unseen and never counted as a mood. When
+If an assistant reads or files their mail, a read mark proves nothing: send null.
+Only news you know they saw counts toward a mood. When
 `start` lists an item with `"seen": false`, send it again with true once they
 have opened it, keeping its original time.
 
@@ -149,7 +154,7 @@ when it is over.
 ## Where it goes
 
 - **Target file:** `<profile>/memories/USER.md`, or `<profile>/USER.md` if only
-  that exists. Only the text from `## Daily Context` to its end mark is replaced.
+  that exists. With no Hermes profile, `daily-context.md` beside the stored picture. Only the text from `## Daily Context` to its end mark is replaced.
   If the file is missing it is created.
 - **A separate file is safer.** USER.md also loads into scheduled jobs, and some
   of those post in public. When the job prompt names a target file, write the
@@ -206,6 +211,7 @@ reports what is known and stops there.
 | File | When to read |
 |---|---|
 | `references/mood-inference.md` | Before the first run: tone, news, and worked examples |
+| `references/claude.md` | Running this from Claude instead of Hermes |
 | `references/data-sources.md` | When sorting out a source you have not used before |
 | `references/install.md` | Setting up the job, its prompt, and the session-start view |
 | `references/validation.md` | What the code checks, and what is left for you to check |

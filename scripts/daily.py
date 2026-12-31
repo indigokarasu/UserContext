@@ -477,7 +477,9 @@ def add_items(book: dict, found: dict, now: float) -> list[dict]:
         "id": i["id"], "ts": i["ts"], "topic": i["topic"],
         "matter": i["matter"], "channel": i["sources"][0],
         "strength": SIZES[i["size"]],
-        **({"kind": "outcome", "outcome": i["name"], "engaged": i["seen"]}
+        **({"kind": "outcome", "outcome": i["name"],
+            # Nobody knows whether they saw it, so nobody knows how they feel.
+            "engaged": i["seen"] is True}
            if i["kind"] == "news" else
            {"kind": "interaction", "mood": i["name"], "affective": True,
             "engaged": True}),
@@ -528,7 +530,8 @@ def mood_line(book: dict, state: dict, now: float, tz) -> str:
         side = uc.POSITIVE if dim["mood"] in uc.POSITIVE else uc.NEGATIVE
         same, turned = [], []
         for i in book["items"]:
-            if i["matter"] != dim["matter"] or i["seen"] is False:
+            if i["matter"] != dim["matter"] \
+                    or i["kind"] == "news" and i["seen"] is not True:
                 continue
             mood = i["name"] if i["kind"] == "tone" else uc.OUTCOME_MOODS[i["name"]]
             (same if mood in side else turned).append((i, mood))
@@ -583,6 +586,8 @@ def news_line(book: dict, now: float, tz, limit=3) -> str:
         note = ", ".join(i["sources"])
         if i["seen"] is False:
             note += f", not opened as of {when_name(i['checked'], tz)}"
+        elif i["seen"] is None:
+            note += ", may not have seen it"
         what = i["name"].replace("_", " ")
         out.append(f"{when_name(i['ts'], tz)} {what}, {i['about']} ({note})")
     return "; ".join(out)
@@ -958,8 +963,11 @@ def write_target(path: Path, before: str, block: str, after: str) -> None:
 
 # --- Commands. ---
 
-def default_target() -> Path:
+def default_target(folder: Path) -> Path:
+    """USER.md on Hermes. Anywhere else, a file next to the stored picture."""
     root = Path(_ucenv.profile_root())
+    if not root.exists():
+        return folder / "daily-context.md"
     inner = root / "memories" / "USER.md"
     return root / "USER.md" if not inner.exists() \
         and (root / "USER.md").exists() else inner
@@ -1114,7 +1122,8 @@ def cmd_run(args, book, state, paths, now, tz) -> int:
 def publish(book, state, paths, now, tz, words=300) -> int:
     """Save the picture, then write and check the block."""
     today = datetime.fromtimestamp(now, tz).date()
-    target = Path(book["target"]) if book.get("target") else default_target()
+    target = Path(book["target"]) if book.get("target") \
+        else default_target(paths["book"].parent)
     text = target.read_text() if target.exists() else ""
     before, _, after = split_block(text)
     other = len(before) + len(after)

@@ -109,6 +109,11 @@ class Mood(DailyCase):
         self.assertIn("sad", self.line(out, "Mood"))
         self.assertNotIn("not opened", out)
 
+    def test_news_they_may_not_have_seen_moves_no_mood(self):
+        out = self.run_day(3, {"news": [news("2026-03-02 20:00", seen=None)]})
+        self.assertIn("quiet (low signal)", self.line(out, "Mood"))
+        self.assertIn("(email, may not have seen it)", self.line(out, "News"))
+
     def test_day_count_and_turnaround_across_runs(self):
         self.run_day(3, {"tone": [tone("2026-03-02 10:05")]})
         out = self.run_day(4, {"tone": [tone("2026-03-03 15:00", "anxious")]})
@@ -457,6 +462,12 @@ class Target(DailyCase):
         self.assertFalse(self.target.exists())
         self.assertIn("(2026-03-04)", other.read_text())
 
+    def test_without_a_hermes_profile_the_block_sits_by_the_picture(self):
+        with mock.patch.dict(os.environ, {"HERMES_HOME": str(self.dir / "none")}):
+            self.run_day(3)
+        self.assertTrue((self.dir / "data" / "daily-context.md").exists())
+        self.assertFalse((self.dir / "none").exists())
+
     def test_named_target_leaves_user_md_alone(self):
         self.target.write_text(self.OTHER)
         other = self.dir / "daily-context.md"
@@ -513,6 +524,13 @@ class Input(DailyCase):
 class Docs(DailyCase):
     """The words an agent is told to use are the words the code takes."""
     ROOT = Path(__file__).resolve().parent.parent
+
+    def test_one_version_everywhere(self):
+        plugin = json.loads((self.ROOT / ".claude-plugin/plugin.json").read_text())
+        version = plugin["version"]
+        self.assertIn(f"\n  version: {version}\n", (self.ROOT / "SKILL.md").read_text())
+        newest = (self.ROOT / "CHANGELOG.md").read_text().split("## [")[1]
+        self.assertTrue(newest.startswith(version + "]"))
 
     def test_the_example_input_runs(self):
         text = (self.ROOT / "SKILL.md").read_text()
