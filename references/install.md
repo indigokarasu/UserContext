@@ -8,7 +8,11 @@ choice. Do it once per setup.
 
 - **Profile root:** `$HERMES_HOME` if set, else the directory this skill is
   installed under (parent of `skills/`).
-- **Target file:** `<profile>/memories/USER.md`. Create it if missing.
+- **Target file:** choose one and pass it as `--target` in every run.
+  `<profile>/memories/USER.md` loads by itself in Hermes, and also loads into jobs that
+  post in public. A separate file is safer, and section 5 shows it at the start of a
+  session. With no `--target` the block goes to `daily-context.md` beside the stored
+  picture.
 - **Host timezone:** read from the system (e.g. `timedatectl`). The schedule and
   all date math use this zone. Set `OCAS_TZ` (an IANA name) in the environment or
   the profile `.env` to override it. Set it explicitly in containers, where
@@ -26,7 +30,7 @@ before relying on it (a context engine in fallback mode counts as absent).
 
 | Knob | Default | Notes |
 |------|---------|-------|
-| `deliver` | `local` | Silent, write-only. Set to a chat target only if the owner wants a morning push (usually unnecessary — USER.md reaches the agent via session load). |
+| `deliver` | `local` | Silent, write-only. Set to a chat target only if the owner wants a morning push (usually unnecessary, since the agent sees the block at session start). |
 | `schedule` | daily, early morning, host TZ | e.g. cron `0 7 * * *` for 7am. |
 | `word_budget` | 300 | Max words in the block. |
 
@@ -83,33 +87,30 @@ Any Python 3.9 or later will do for `read`. Attach it to interactive sessions
 only. It holds the owner's schedule, and a scheduled job that posts in public
 should never see it.
 
+## Muse and other assistants
+
+The core is plain Python and runs anywhere that has Python 3.9. Outside Hermes you do the
+wiring by hand:
+
+- Pass `--dir` and `--target` on every run, and give both a place that survives between
+  sessions. Give the block a file of its own, never the one that says who the
+  assistant or its owner is.
+- Run `daily.py start --no-calendar --no-mail`. The bundled pulls need Hermes. Read the
+  calendar with the tool you have and pass the events in, as SKILL.md shows under "Other
+  calendars and setups".
+- Give the prompt from step 4 to whatever runs scheduled work there.
+- Run `daily.py --dir DIR read` when a session starts, and before an answer that depends
+  on the day.
+- If the assistant already keeps its own notes on mood or news, pick one of the two to go
+  by. Otherwise they will disagree.
+
+On Muse, the two-day example from the README ran on Python 3.12. The scheduled
+job and the session-start read have not been tried there.
+
 ## 6. Verify
 
 - Trigger one run (or wait for the schedule). Confirm the `## Daily Context` block
-  in USER.md updated and that no other section changed (`validation.md` safety
+  in the target file updated and that no other section changed (`validation.md` safety
   gates).
 - Confirm delivery matched intent: silent for `local`, a single message for a chat
   target.
-
-## Reference instance (author's box)
-
-For context, the original deployment (the author's profile) is configured as:
-
-- Profile: `$HERMES_HOME` = `~/.hermes/profiles/<profile>`; target
-  `memories/USER.md`.
-- Roles present: CALENDAR + EMAIL (google-workspace), SESSIONS (`session_search`),
-  MEMORY (`memory`). The chronicle context engine runs in fallback there, so its
-  query tool is treated as absent.
-- Schedule `0 7 * * *` (host TZ, resolved at runtime), `deliver: local` (silent),
-  `word_budget: 300`.
-- Harness cap: `context_file_max_chars: 12000` in `config.yaml`, with a stricter
-  `memory.user_char_limit` beside it. The code reads both.
-- Calendar access: Google Workspace via `google_auth.py`. The primary account's
-  OAuth token may expire between cron runs — the agent's own account
-  (`<agent-email>`) serves as fallback (has calendar sharing).
-  See `references/cron-calendar-access.md` for the full fallback pattern.
-- Companion ocas skills handle adjacent jobs (weather/briefing, planning); this
-  skill emits none of that. They are optional companions, not dependencies.
-
-This block is illustrative, not required. A fresh install derives all of it from
-Steps 1-4.

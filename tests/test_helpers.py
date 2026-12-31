@@ -186,7 +186,7 @@ class Start(HelperCase):
         subprocess.run([sys.executable, str(SCRIPTS / "daily.py"), "run",
                         "--input", str(found)], env=env, check=True,
                        capture_output=True)
-        text = (self.home / "memories" / "USER.md").read_text()
+        text = next(self.home.rglob("daily-context.md")).read_text()
         self.assertIn("- 09:00-10:00 Client review", text)
         self.assertIn("shared calendar could not be read", text)
 

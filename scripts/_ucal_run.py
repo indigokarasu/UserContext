@@ -2,7 +2,7 @@
 """Calendar pull for ocas-usercontext runs.
 
 Computes yesterday/today/tomorrow windows from the host clock (NEVER hardcoded
-dates), tries the operator's account then the agent fallback account, queries the
+dates), tries the operator's account then the backup account, queries the
 primary + family calendars, dedupes by summary+start+location, and prints JSON:
 {"yesterday": [...], "today": [...], "tomorrow": [...]}
 
@@ -30,7 +30,7 @@ Exit codes:
      failure: this skill reports a thin snapshot rather than aborting, so the
      cron caller must read the JSON, not the exit code, to detect staleness.
      "degraded" is "oauth_stale" (no account worked), "not_configured" (no
-     calendar ID set), "query_failed" (every calendar query failed), or
+     account or calendar ID set), "query_failed" (every calendar query failed), or
      "partial" (some failed; the events listed are real but may be incomplete).
   2  Usage error.
 
@@ -75,10 +75,10 @@ CALENDARS = [
     envget('OCAS_FAMILY_CALENDAR_ID'),  # family calendar
 ]
 
-ACCOUNTS = [
-    envget('OCAS_OPERATOR_EMAIL'),
-    'mx.indigo.karasu@gmail.com',  # agent fallback (public address)
-]
+# Accounts to sign in with, in order. The second is optional: any account the
+# owner's calendars are shared with, for when the first one's token is dead.
+ACCOUNTS = [a for a in (envget('OCAS_OPERATOR_EMAIL'),
+                        envget('OCAS_BACKUP_EMAIL')) if a]
 
 
 def get_calendar_service():
@@ -98,7 +98,7 @@ def get_calendar_service():
 
 def owner_answer(ev):
     """The owner's reply to an invite, or None when there is none to read.
-    The agent account may be the one asking, so match the address too."""
+    The backup account may be the one asking, so match the address too."""
     own = envget('OCAS_OPERATOR_EMAIL').lower()
     for person in ev.get('attendees', []):
         if person.get('email', '').lower() == own:
@@ -269,7 +269,7 @@ def main():
             "yesterday": ["No available calendar data"],
             "today": ["No available calendar data"],
             "tomorrow": ["No available calendar data"],
-            "degraded": "oauth_stale"
+            "degraded": "oauth_stale" if ACCOUNTS else "not_configured"
         }))
         return
 

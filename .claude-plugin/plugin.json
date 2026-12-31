@@ -1,6 +1,6 @@
 {
   "name": "usercontext",
-  "version": "3.7.1",
+  "version": "3.7.3",
   "description": "A daily context file for your agent: what is on today, what moved, what news landed and whether you have seen it, and what could not be checked.",
   "author": {
     "name": "Indigo Karasu"

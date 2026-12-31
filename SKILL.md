@@ -15,7 +15,7 @@ description: >
 source: https://github.com/indigokarasu/UserContext
 metadata:
   author: Indigo Karasu (indigokarasu)
-  version: 3.7.1
+  version: 3.7.3
   hermes:
     tags: [context, daily, cron]
     category: infrastructure
@@ -26,8 +26,11 @@ metadata:
       - key: OCAS_OPERATOR_EMAIL
         description: Operator's Google account; primary Calendar/Gmail account for the 3-day pull
         default: unset, and the calendar reads as unavailable
+      - key: OCAS_BACKUP_EMAIL
+        description: Second Google account the calendars are shared with, tried when the first can't sign in
+        default: unset, so only the first account is tried
       - key: OCAS_FAMILY_CALENDAR_ID
-        description: Family calendar ID shared with the agent fallback account
+        description: Family calendar ID shared with the backup account
         default: unset, so family events are absent
       - key: OCAS_CONTEXT_DIR
         description: Folder for the stored picture (daily.json, context_state.json)
@@ -154,12 +157,13 @@ when it is over.
 
 ## Where it goes
 
-- **Target file:** `<profile>/memories/USER.md`, or `<profile>/USER.md` if only
-  that exists. With no Hermes profile, `daily-context.md` beside the stored picture. Only the text from `## Daily Context` to its end mark is replaced.
-  If the file is missing it is created.
-- **A separate file is safer.** USER.md also loads into scheduled jobs, and some
-  of those post in public. When the job prompt names a target file, write the
-  block there and leave USER.md alone.
+- **Target file:** the one named with `--target`, and later runs stay with it. With
+  none named, `daily-context.md` beside the stored picture, or the USER.md of a Hermes
+  profile that already holds the block. Only the text from `## Daily Context` to its
+  end mark is replaced. If the file is missing it is created.
+- **Keep it out of identity files.** A file such as USER.md says who someone is and
+  loads into every session and scheduled job, and some of those post in public. Name it
+  as the target only when the owner wants the schedule there.
 - **Size:** the whole file stays under the stricter of `context_file_max_chars`
   and `memory.user_char_limit`. A tight limit shortens the block, and it says
   what it left out. Details: `references/size-budget.md`.

@@ -964,13 +964,17 @@ def write_target(path: Path, before: str, block: str, after: str) -> None:
 # --- Commands. ---
 
 def default_target(folder: Path) -> Path:
-    """USER.md on Hermes. Anywhere else, a file next to the stored picture."""
+    """A file next to the stored picture. USER.md only where a block already is:
+    it says who someone is and loads everywhere, so it is never the first
+    choice unless a run names it."""
     root = Path(_ucenv.profile_root())
-    if not root.exists():
-        return folder / "daily-context.md"
-    inner = root / "memories" / "USER.md"
-    return root / "USER.md" if not inner.exists() \
-        and (root / "USER.md").exists() else inner
+    for path in (root / "memories" / "USER.md", root / "USER.md"):
+        try:
+            if split_block(path.read_text())[1]:
+                return path
+        except (OSError, UnicodeDecodeError):
+            continue
+    return folder / "daily-context.md"
 
 
 def skeleton() -> dict:
@@ -1124,8 +1128,12 @@ def publish(book, state, paths, now, tz, words=300) -> int:
     today = datetime.fromtimestamp(now, tz).date()
     target = Path(book["target"]) if book.get("target") \
         else default_target(paths["book"].parent)
-    text = target.read_text() if target.exists() else ""
-    before, _, after = split_block(text)
+    target = target.resolve()  # write through a link, never over it
+    try:
+        text = target.read_text() if target.exists() else ""
+    except UnicodeDecodeError:
+        raise Problems(f"{target} is not a text file; name another --target") from None
+    before, old, after = split_block(text)
     other = len(before) + len(after)
     cap = file_cap(target, book.get("cap"))
     margin = max(50, min(200, cap // 10))
@@ -1151,6 +1159,10 @@ def publish(book, state, paths, now, tz, words=300) -> int:
         raise Problems("the file did not read back as written; "
                        "the earlier version was put back")
     print(block)
+    if other and not old:
+        print(f"note: {target.name} already held other text. It was kept, and "
+              "the block was added under it. If that file loads everywhere, "
+              "name a separate --target.", file=sys.stderr)
     print(json.dumps({"wrote": str(target), "characters": len(wrote),
                       "limit": cap, "words": len(block.split())}),
           file=sys.stderr)
@@ -1207,7 +1219,7 @@ def main(argv=None) -> int:
     p = sub.add_parser("run", help="merge findings and write the block")
     p.add_argument("--input", required=True, help="JSON file, or - for stdin")
     p.add_argument("--target", help="file to write (default: the one the last "
-                                    "run named, else USER.md)")
+                                    "run named, else daily-context.md in --dir)")
     p.add_argument("--cap", type=int, help="size limit of the whole file")
     p.add_argument("--words", type=int, default=300)
     sub.add_parser("read", help="the picture as of now, no network")

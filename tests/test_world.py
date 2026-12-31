@@ -501,7 +501,8 @@ class Files(Case):
 
     def test_a_folder_of_theirs_keeps_its_mode(self):
         home = self.root / "home"
-        home.mkdir(mode=0o755)
+        home.mkdir()
+        home.chmod(0o755)  # mkdir's own mode is cut down by a strict umask
         (home / "notes.txt").write_text("x")
         with world.Folder(home).locked():
             pass

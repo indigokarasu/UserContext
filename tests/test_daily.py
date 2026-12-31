@@ -208,7 +208,7 @@ class Mood(DailyCase):
         self.run_day(3, {"tone": [tone("2026-03-02 10:05")]})
         code, out = self.cli("forget", "kestrel", now=at(3))
         self.assertEqual(code, 0)
-        self.assertNotIn("Kestrel", self.target.read_text())
+        self.assertNotIn("Kestrel", (self.dir / "data" / "daily-context.md").read_text())
         self.assertIn("quiet", self.line(out, "Mood"))
         self.assertEqual(self.cli("forget", "kestrel", now=at(3))[0], 2)
 
@@ -435,8 +435,11 @@ class Target(DailyCase):
 
     def test_appended_on_the_first_run(self):
         self.target.write_text(self.OTHER)
-        self.run_day(3)
+        self.run_day(3, None, "--target", str(self.target))
         self.assertTrue(self.target.read_text().startswith(self.OTHER + "\n## Daily"))
+        self.assertIn("already held other text", self.err)
+        self.run_day(4)
+        self.assertNotIn("already held", self.err)
 
     def test_strictest_limit_wins_and_the_block_shrinks_to_it(self):
         (self.dir / "config.yaml").write_text(
@@ -444,14 +447,14 @@ class Target(DailyCase):
         self.target.write_text(self.OTHER)
         self.run_day(3, {"calendar": calendar(*(
             event(f"e{h}", f"Meeting number {h}", 3, f"{h:02}:00", f"{h:02}:30")
-            for h in range(8, 20)))})
+            for h in range(8, 20)))}, "--target", str(self.target))
         text = self.target.read_text()
         self.assertLessEqual(len(text), 1100)
         self.assertRegex(text, r"- \d+ (more|events): ")
 
     def test_no_room_leaves_the_file_alone(self):
         self.target.write_text(self.OTHER)
-        self.run_day(3, None, "--cap", "200", code=4)
+        self.run_day(3, None, "--target", str(self.target), "--cap", "200", code=4)
         self.assertEqual(self.target.read_text(), self.OTHER)
         self.assertIn("### Today",
                       self.cli("read", now=at(3))[1])
@@ -462,6 +465,45 @@ class Target(DailyCase):
         self.run_day(4)
         self.assertFalse(self.target.exists())
         self.assertIn("(2026-03-04)", other.read_text())
+
+    def test_an_identity_file_is_never_the_default(self):
+        for path in (self.target, self.dir / "USER.md"):
+            path.write_text(self.OTHER)
+        for day in (3, 4):  # the first run makes folders, which must not change the second
+            self.run_day(day)
+        self.assertEqual({p.read_text() for p in (self.target, self.dir / "USER.md")}, {self.OTHER})
+        self.assertIn("(2026-03-04)", (self.dir / "data" / "daily-context.md").read_text())
+
+    def test_a_profile_that_already_has_the_block_keeps_it(self):
+        self.target.unlink(missing_ok=True)
+        old = self.dir / "USER.md"
+        old.write_text(f"{self.OTHER}\n{self.OLD}")
+        self.run_day(3)
+        self.assertIn("(2026-03-03)", old.read_text())
+        self.assertFalse((self.dir / "data" / "daily-context.md").exists())
+
+    def test_a_linked_target_stays_a_link(self):
+        real, link = self.dir / "real.md", self.dir / "link.md"
+        real.write_text(self.OTHER)
+        link.symlink_to(real)
+        self.run_day(3, None, "--target", str(link))
+        self.assertTrue(link.is_symlink())
+        self.target.write_text(f"{self.OTHER}\n{self.OLD}")
+        self.target.rename(self.dir / "moved.md")
+        self.target.symlink_to(self.dir / "moved.md")
+        book = self.dir / "data" / "daily.json"
+        data = json.loads(book.read_text())
+        del data["target"]
+        book.write_text(json.dumps(data))
+        self.run_day(4)
+        self.assertTrue(self.target.is_symlink())
+        self.assertIn("(2026-03-04)", (self.dir / "moved.md").read_text())
+
+    def test_a_file_that_is_not_text_is_refused(self):
+        odd = self.dir / "photo.jpg"
+        odd.write_bytes(b"\xff\xd8\xff\xe0" * 50)
+        self.run_day(3, None, "--target", str(odd), code=2)
+        self.assertEqual(odd.read_bytes(), b"\xff\xd8\xff\xe0" * 50)
 
     def test_without_a_hermes_profile_the_block_sits_by_the_picture(self):
         with mock.patch.dict(os.environ, {"HERMES_HOME": str(self.dir / "none")}):
@@ -506,7 +548,7 @@ class Input(DailyCase):
         self.assertIn("set aside", self.err)
         self.assertEqual(sorted(p.name for p in data.iterdir()), [
             "context_state.json", "context_state.unreadable",
-            "daily.json", "daily.unreadable"])
+            "daily-context.md", "daily.json", "daily.unreadable"])
 
     def test_engine_file_never_holds_a_label_or_title(self):
         self.run_day(3, {"tone": [tone("2026-03-02 10:05")],

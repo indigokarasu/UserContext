@@ -19,16 +19,15 @@ would produce `No available calendar data` for all three days.
 
 ## The Fallback
 
-The agent's own account (`<agent-email>`) has been granted calendar
-sharing permissions on the operator's calendars. It can serve as a complete fallback:
-when the primary account's token is dead, the agent account can still read both
+Set `OCAS_BACKUP_EMAIL` to a second Google account that the owner's calendars are
+shared with. When the primary account's token is dead, the backup can still read both
 the primary and family calendars.
 
 ## Fallback Order
 
 1. Try `<user-google-email>` — works when token is valid.
-2. On `400`/`invalid_grant`, try `<agent-email>` — works when the
-   agent token is valid AND has calendar sharing permissions.
+2. On `400`/`invalid_grant`, try `<backup-email>` — works when the
+   backup token is valid AND has calendar sharing permissions.
 3. If both fail, log `degraded: oauth_stale` and report honestly.
 
 ## Working Calendar IDs
@@ -48,7 +47,7 @@ sys.path.insert(0, '~/.hermes/scripts')
 from google_auth_mcp import get_service
 
 calendars_to_query = ['<user-google-email>']
-accounts_to_try = ['<user-google-email>', '<agent-email>']
+accounts_to_try = ['<user-google-email>', '<backup-email>']
 
 calendar = None
 working_account = None
@@ -85,7 +84,7 @@ else:
 ## Interpreter gotcha (cron runtime)
 
 The calendar and Gmail helpers import `google_auth_mcp`, which in turn imports
-`requests`. The **default `python3` on the author's box does NOT have `requests`
+`requests`. The **default `python3` on some hosts does NOT have `requests`
 installed**, so running a helper with plain `python3 script.py` fails with:
 
     ModuleNotFoundError: No module named 'requests'

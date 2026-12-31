@@ -1,5 +1,30 @@
 # Changelog
 
+## [3.7.3] (2026-12-31)
+
+### Fixed
+- With no `--target`, a run could add your schedule to a USER.md that says who you are and
+  loads into every session. Now it writes `daily-context.md` beside the stored picture.
+  A profile whose USER.md already has the block keeps it there. If you are setting up
+  Hermes and want the block in USER.md, name that file with `--target`
+- A target that is a link stays a link. It was replaced by a plain file
+- A target that isn't text is refused with a reason
+- One test failed on systems with a strict umask
+
+### Added
+- How to set it up on Muse, or on any assistant without the Hermes wiring
+- A note when the block goes into a file that already holds other text
+
+### Changed
+- The second Google account for calendar reads comes from `OCAS_BACKUP_EMAIL`. It was a
+  fixed address, so set the variable if you relied on one
+- A new README header and social preview
+- README: the section on several assistants is written for the reader, and names Claude
+  and Muse
+
+### Removed
+- The example setup at the end of `references/install.md`
+
 ## [3.7.1] (2026-12-31)
 
 ### Added

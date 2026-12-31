@@ -9,7 +9,7 @@ could not check.
 [![MIT license](https://img.shields.io/github/license/indigokarasu/UserContext)](LICENSE)
 
 <p align="center">
-<img src="./assets/readme/banner.jpg" width="100%" alt="A glowing blue page floating over a dark purple floor">
+<img src="./assets/readme/header.png" width="100%" alt="A block of ground lifted out in one piece: dark layers at the bottom, a bright one on top with a sprout growing on it">
 </p>
 
 It works as a Claude Code plugin, a claude.ai plugin, a Hermes Agent skill, or plain
@@ -58,6 +58,10 @@ to give the picture somewhere to live.
 **Hermes Agent**: clone this repo to `<profile>/skills/ocas-usercontext`, then follow
 [`references/install.md`](references/install.md) for the daily job.
 
+**Muse**: the example below has been run there, on Python 3.12. It takes setup by hand: point
+Muse at [`SKILL.md`](SKILL.md), then add the daily job and the read at session start as
+[`references/install.md`](references/install.md#muse-and-other-assistants) describes.
+
 **Another agent**: if it can run Python and read a file, clone the repo and point it at
 [`SKILL.md`](SKILL.md).
 
@@ -103,9 +107,10 @@ calendar, the agent reads it and passes the events in as JSON.
 
 ## More than one assistant
 
-I keep one of these together with another assistant. `scripts/shared.py` gives each of us
-a log that only we add to, so neither can overwrite the other, and where we disagree both
-versions show. Setup: [`references/shared.md`](references/shared.md).
+If you use more than one assistant, say Claude and Muse, they can share one picture of your
+day. With `scripts/shared.py`, each assistant adds only to its own log, so neither can
+overwrite the other. Where they disagree, you see both versions and who said what. Setup:
+[`references/shared.md`](references/shared.md).
 
 ## Knowing when to stay quiet
 
@@ -118,7 +123,7 @@ asked not to be interrupted. Replies always go through. Details:
 
 A long-term memory knows that you have a sister. UserContext knows she lands at 4 today. It
 forgets findings after a week on purpose. For the long-term part, see
-[Chronicle](https://github.com/indigokarasu/chronicle-agent-context-and-memory), my local
+[Chronicle](https://github.com/indigokarasu/chronicle-agent-context-and-memory), a local
 memory for agents.
 
 ## Docs
@@ -127,7 +132,7 @@ memory for agents.
 |---|---|
 | [`SKILL.md`](SKILL.md) | The daily run, step by step |
 | [`references/claude.md`](references/claude.md) | Running it from Claude |
-| [`references/install.md`](references/install.md) | The scheduled job, and showing the picture at session start |
+| [`references/install.md`](references/install.md) | The scheduled job, showing the picture at session start, and setup on Muse |
 | [`references/data-sources.md`](references/data-sources.md) | Calendars, mail, and messages it can use |
 | [`references/mood-inference.md`](references/mood-inference.md) | What counts as evidence of a mood |
 | [`references/code-and-gates.md`](references/code-and-gates.md) | The engine and its checks |
@@ -136,4 +141,4 @@ memory for agents.
 Found a bug or a setup it doesn't handle? [Open an issue](https://github.com/indigokarasu/UserContext/issues).
 The tests use invented days and run with `python3 -m unittest discover tests`.
 
-UserContext is one of my [agent skills](https://github.com/indigokarasu). MIT license.
+MIT license. More agent skills by [Indigo Karasu](https://github.com/indigokarasu).
