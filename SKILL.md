@@ -14,7 +14,7 @@ description: >
 source: https://github.com/indigokarasu/UserContext
 metadata:
   author: Indigo Karasu (indigokarasu)
-  version: 3.5.0
+  version: 3.6.0
   hermes:
     tags: [context, daily, cron]
     category: infrastructure
@@ -212,6 +212,7 @@ reports what is known and stops there.
 |---|---|
 | `references/mood-inference.md` | Before the first run: tone, news, and worked examples |
 | `references/claude.md` | Running this from Claude instead of Hermes |
+| `references/shared.md` | More than one assistant works for the same person and they should share facts |
 | `references/data-sources.md` | When sorting out a source you have not used before |
 | `references/install.md` | Setting up the job, its prompt, and the session-start view |
 | `references/validation.md` | What the code checks, and what is left for you to check |

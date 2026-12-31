@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.6.0] (2026-12-31)
+
+### Added
+- `scripts/shared.py`: a store that several assistants read and write together. Each
+  adds lines to its own log, so none can overwrite another. Where they disagree, both
+  versions show
+- `references/shared.md`: the layout, how to set it up, and what it refuses
+
 ## [3.5.0] (2026-12-31)
 
 Claude can install this now. It is a plugin as well as a skill.
