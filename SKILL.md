@@ -13,7 +13,7 @@ description: >
 source: https://github.com/indigokarasu/ocas-usercontext
 metadata:
   author: Indigo Karasu (indigokarasu)
-  version: 3.2.0
+  version: 3.3.0
   hermes:
     tags: [context, daily, cron]
     category: infrastructure
@@ -51,6 +51,16 @@ It is designed to be **portable**: it adapts to whatever signal sources and tool
 a given Hermes setup exposes, rather than assuming a fixed toolset. It runs well
 in a rich setup (calendar + email + sessions + memory) and degrades honestly in a
 bare one (sessions only, or even nothing).
+
+## Code carries state and gates
+
+This skill is policy. Structured Week, Day, and Now state, the
+forecast, and the gates live in `scripts/usercontext.py`; see
+`references/code-and-gates.md`. Emit derived signals to
+`usercontext.py update`, read posture from `narrate`, check
+`gate --kind proactive` before unprompted outreach, and let code
+output govern where prose and code disagree. Replies are never
+gated.
 
 ## Honest data model
 

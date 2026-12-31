@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- Functional code and gates (`scripts/usercontext.py`, tests in `tests/`): Week, Day, and Now structured state, deterministic mood and mindset forecast with caps, decay, and abstention, underlying states as dated records, code-enforced gates for staleness, source kind, ownership, vehicle key, timestamps, destination, and proactive outreach, derived-category inputs only with whole-batch refusal of unknown, content, coordinate, and health fields. Design in `references/code-and-gates.md`. Skill version 3.3.0
 - Target-file override: when the cron job names a target file, write the whole `## Daily Context` block there instead of USER.md, and read the previous block from that file (2026-11-13)
 - Waited runner `scripts/_urecord_run.py` for `chronicle_record.py` under chronicle.db lock contention: raises the store's 5s start-up busy bound to 120s, then runs the sanctioned script unchanged (2026-09-24)
 - Day-mapping validation gate: UTC-stamped source timestamps converted to the host's local day before bullets are filed under a date (2026-09-25)

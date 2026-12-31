@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""Tests for scripts/usercontext.py. Run: python3 -m unittest discover tests"""
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+import usercontext as uc
+
+NOW = 1_800_000_000.0
+
+
+def sig(**kw):
+    base = {"id": "s1", "ts": NOW - 3600, "kind": "outcome",
+            "channel": "messages", "topic": "work", "mood": "tense",
+            "strength": 0.8, "confidence": 0.9, "engaged": True,
+            "affective": True}
+    base.update(kw)
+    return base
+
+
+class Validation(unittest.TestCase):
+    def test_unknown_field_refuses_whole_batch(self):
+        with self.assertRaises(uc.Refused):
+            uc.validate_signals([sig(), sig(id="s2", body="hello")])
+
+    def test_coordinate_and_health_fields_refused(self):
+        for field in ("lat", "lon", "address", "diagnosis", "sleep_hours"):
+            with self.assertRaises(uc.Refused):
+                uc.validate_signals([sig(**{field: 1})])
+
+    def test_context_kind_cannot_carry_mood(self):
+        with self.assertRaises(uc.Refused):
+            uc.validate_signals([sig(kind="schedule", channel="calendar")])
+        with self.assertRaises(uc.Refused):
+            uc.validate_signals([sig(kind="location", channel="location")])
+
+    def test_state_joins_only_from_owner_or_landed_change(self):
+        with self.assertRaises(uc.Refused):
+            uc.validate_state_record({"slug": "x", "source": "inferred"})
+        ok = uc.validate_state_record({"slug": "job_search",
+                                       "source": "owner_said"})
+        self.assertEqual(ok["status"], "active")
+
+    def test_snapshot_refuses_address(self):
+        with self.assertRaises(uc.Refused):
+            uc.validate_snapshot({"place_category": "123 Main St"})
+
+
+class Aggregation(unittest.TestCase):
+    def test_calendar_alone_creates_no_dimension(self):
+        signals = uc.validate_signals([
+            sig(id="c1", kind="schedule", channel="calendar", mood=None),
+            sig(id="c2", kind="location", channel="location", mood=None),
+        ])
+        dims, _ = uc.aggregate(signals, NOW)
+        self.assertEqual(dims, [])
+
+    def test_thin_signal_abstains(self):
+        signals = uc.validate_signals([sig(strength=0.2, confidence=0.3)])
+        dims, _ = uc.aggregate(signals, NOW)
+        self.assertEqual(dims, [])
+        self.assertTrue(uc.forecast(dims, [])["abstained"])
+
+    def test_single_signal_capped(self):
+        signals = uc.validate_signals([sig(strength=1.0, confidence=1.0)])
+        dims, _ = uc.aggregate(signals, NOW)
+        self.assertLessEqual(dims[0]["confidence"], uc.SINGLE_CAP)
+
+    def test_dedup_by_id(self):
+        signals = uc.validate_signals([sig(), sig()])
+        dims, skipped = uc.aggregate(signals, NOW)
+        self.assertEqual(skipped, 1)
+        self.assertEqual(len(dims), 1)
+
+    def test_transactional_email_not_evidence(self):
+        signals = uc.validate_signals([
+            sig(channel="email", affective=False, strength=1.0)])
+        dims, skipped = uc.aggregate(signals, NOW)
+        self.assertEqual(dims, [])
+        self.assertEqual(skipped, 1)
+
+    def test_same_topic_conflict_penalized(self):
+        both = uc.validate_signals([
+            sig(id="a", mood="tense"), sig(id="b", mood="relieved")])
+        dims, _ = uc.aggregate(both, NOW)
+        solo, _ = uc.aggregate(uc.validate_signals([sig(id="a")]), NOW)
+        tense = next(d for d in dims if d["mood"] == "tense")
+        self.assertLess(tense["confidence"], solo[0]["confidence"])
+
+
+class Forecast(unittest.TestCase):
+    def dims(self, mood="tense", conf=0.6):
+        return [{"mood": mood, "topic": "work", "confidence": conf,
+                 "sources": ["messages"]}]
+
+    def test_states_alone_create_no_forecast(self):
+        states = [uc.validate_state_record(
+            {"slug": "money_stress", "source": "owner_said",
+             "register_effects": ["cost_up_front"]})]
+        fc = uc.forecast([], states)
+        self.assertTrue(fc["abstained"])
+        self.assertEqual(fc["active_states"], ["money_stress"])
+
+    def test_state_guidance_joins_live_forecast(self):
+        states = [uc.validate_state_record(
+            {"slug": "money_stress", "source": "owner_said",
+             "register_effects": ["cost_up_front"]})]
+        fc = uc.forecast(self.dims(), states)
+        self.assertIn("cost_up_front", fc["guidance"])
+        self.assertGreater(fc["axes"]["stress_load"], 0.5)
+
+    def test_warmth_and_play_off_during_grief_and_correction(self):
+        fc = uc.forecast(self.dims("grieving", 0.7), [])
+        self.assertNotIn("play_back", fc["guidance"])
+        self.assertIn("presence_only", fc["guidance"])
+        fc = uc.forecast(self.dims("connected", 0.7), [],
+                         correction_in_progress=True)
+        self.assertNotIn("play_back", fc["guidance"])
+
+
+class Gates(unittest.TestCase):
+    def test_vehicle_key_absent_skips_vehicle(self):
+        out = uc.now_gates({"vehicle_key": "absent", "driving": "yes",
+                            "vehicle_field_age_s": 60,
+                            "location_age_s": 60})
+        self.assertFalse(out["vehicle_read_allowed"])
+        self.assertFalse(out["driving_now"])
+
+    def test_vehicle_key_unknown_is_not_absent(self):
+        out = uc.now_gates({"vehicle_key": "unknown", "driving": "yes",
+                            "vehicle_field_age_s": 60,
+                            "location_age_s": 60})
+        self.assertTrue(out["vehicle_read_allowed"])
+        self.assertTrue(out["driving_now"])
+
+    def test_driving_speed_overrides_absent_key(self):
+        out = uc.now_gates({"vehicle_key": "absent",
+                            "phone_moving_driving_speed": True,
+                            "location_age_s": 60})
+        self.assertTrue(out["vehicle_read_allowed"])
+
+    def test_stale_fields_do_not_support_driving_now(self):
+        out = uc.now_gates({"vehicle_key": "strong", "driving": "yes",
+                            "vehicle_field_age_s": 7200,
+                            "location_age_s": 60})
+        self.assertFalse(out["driving_now"])
+
+    def test_other_person_event_is_not_owner_activity(self):
+        out = uc.now_gates({"event_ownership": "other",
+                            "event_relation": "near_event",
+                            "location_age_s": 60})
+        self.assertEqual(out["activity_attribution"], "waiting_or_driving")
+
+    def test_at_destination_suppresses_leave_by(self):
+        out = uc.now_gates({"at_destination": True, "location_age_s": 60})
+        self.assertFalse(out["leave_by_allowed"])
+
+    def test_proactive_hold_and_stale_forecast(self):
+        state = uc.build_state(
+            uc.validate_signals([sig(mood="grieving", strength=1.0)]),
+            [], NOW)
+        self.assertEqual(uc.proactive_gate(state, NOW)["decision"], "hold")
+        later = NOW + 24 * 3600
+        self.assertEqual(uc.decayed_confidence(state, later), 0.0)
+        self.assertIn("abstained", uc.narrate_line(state, later))
+
+
+class Cli(unittest.TestCase):
+    def test_update_show_gate_roundtrip(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = str(Path(tmp) / "context_state.json")
+            signals = Path(tmp) / "signals.json"
+            signals.write_text(json.dumps([sig()]))
+            self.assertEqual(uc.main(
+                ["--state", state, "--now", str(NOW), "update",
+                 "--signals-file", str(signals)]), 0)
+            self.assertEqual(uc.main(
+                ["--state", state, "--now", str(NOW), "narrate"]), 0)
+            self.assertEqual(uc.main(
+                ["--state", state, "--now", str(NOW), "gate",
+                 "--kind", "reply"]), 0)
+            mode = Path(state).stat().st_mode & 0o777
+            self.assertEqual(mode, 0o600)
+
+    def test_refused_batch_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "context_state.json"
+            signals = Path(tmp) / "signals.json"
+            signals.write_text(json.dumps([sig(body="secret")]))
+            rc = uc.main(["--state", str(state), "--now", str(NOW),
+                          "update", "--signals-file", str(signals)])
+            self.assertEqual(rc, 2)
+            self.assertFalse(state.exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
