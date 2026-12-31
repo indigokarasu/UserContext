@@ -46,7 +46,7 @@ writing it.
 
 | Kind | Fields |
 |---|---|
-| `plan` | title, start, end; optional where, state (on or off), source, key |
+| `plan` | title, start; optional end, where, state (on or off), source, key |
 | `place` | city; optional from, until, source, key |
 | `news` | title; optional when, source, key |
 | `correct` | of (any entry's id), says |
@@ -57,6 +57,7 @@ offset are in the store's timezone.
 
 - To change your own entry, add it again with the same `key`.
 - A cancelled plan is the same key with `"state": "off"`.
+- News shows for 3 days. Older news is refused, so add something still ahead as a plan.
 - When another writer is wrong, add a `correct`. It shows next to their entry.
 - When two writers disagree, the picture shows both, with who said it and from what.
   Check the source before choosing one.

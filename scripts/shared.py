@@ -10,7 +10,7 @@ out from all the logs each time someone reads it. Nothing derived is stored.
   STORE/log/<writer>/YYYY-MM.jsonl   one entry a line, oldest first
 
 Kinds of entry (schema 1). Every entry also gets id, by, at and v from this code:
-  plan      title, start, end, where?, state on|off, source, key?
+  plan      title, start, end?, where?, state on|off, source, key?
   place     city, from, until?, source, key?
   news      title, when, source, key?
   correct   of (an id, anyone's), says
@@ -39,7 +39,7 @@ from zoneinfo import ZoneInfo
 SCHEMA = 1
 SOURCES = ("calendar", "email", "messages", "calls", "owner said", "web", "other")
 FIELDS = {
-    "plan": ({"title", "start", "end"}, {"where", "state", "source", "key"}),
+    "plan": ({"title", "start"}, {"end", "where", "state", "source", "key"}),
     "place": ({"city"}, {"from", "until", "source", "key"}),
     "news": ({"title"}, {"when", "source", "key"}),
     "correct": ({"of", "says"}, set()),
@@ -47,6 +47,7 @@ FIELDS = {
 }
 LONGEST = {"title": 80, "where": 60, "city": 40, "says": 160, "key": 80, "of": 40}
 PER_DAY = 300
+NEWS_FOR = timedelta(days=3)
 MAX_LINE = 4000
 
 # Kept out on purpose. General words only: every writer can read this file.
@@ -136,8 +137,8 @@ class Store:
         except Refused:
             raise
         except ValueError:
-            raise Refused(f"{name} must look like 2026-03-02T18:00 or "
-                          "2026-03-02") from None
+            raise Refused(f"{name} must look like 2026-03-02T18:00 or 2026-03-02, "
+                          "with no zone name after it") from None
         when = when if when.tzinfo else when.replace(tzinfo=self.tz)
         return when.astimezone(self.tz).isoformat(timespec="minutes")
 
@@ -193,6 +194,9 @@ class Store:
             out.setdefault("state", "on")
             if out["state"] not in ("on", "off"):
                 bad.append("state is on or off")
+            if out.get("start") and "end" not in given:  # end not known
+                out["end"] = out["start"] if len(out["start"]) > 10 else (
+                    date.fromisoformat(out["start"]) + timedelta(days=1)).isoformat()
             if out.get("start") and out.get("end"):
                 if (len(out["start"]) == 10) != (len(out["end"]) == 10):
                     bad.append("start and end are both days or both times")
@@ -221,6 +225,9 @@ class Store:
         if not clean:
             return []
         for e in clean:
+            if e["kind"] == "news" and self.now() - self.point(e["when"]) >= NEWS_FOR:
+                raise Refused(f"news shows for {NEWS_FOR.days} days, so this would never "
+                              "be seen. If it is about something ahead, add it as a plan")
             if e["kind"] in ("correct", "withdraw"):
                 aim = next((x for x in self.entries() if x["id"] == e["of"]), None)
                 if not aim or aim["kind"] in ("correct", "withdraw"):
@@ -342,7 +349,7 @@ class Store:
                 if date.fromisoformat(e.get("until", e["from"])) >= today or \
                         "until" not in e and now - self.point(e["at"]) < timedelta(days=7):
                     places.append(e)
-            elif now - self.point(e["when"]) < timedelta(days=3):
+            elif now - self.point(e["when"]) < NEWS_FOR:
                 news.append(e)
         shown = []
         for e in sorted(plans, key=lambda e: (self.point(e["start"]), e["at"])):
@@ -480,7 +487,7 @@ def as_text(view, only=None):
                 last = date.fromisoformat(e["end"]) - timedelta(days=1)
                 if last.isoformat() > e["start"]:
                     span += f" to {last}"
-            else:
+            elif e["end"] != e["start"]:
                 span += f"-{e['end'][11:16]}"
             out.append(f"- {off}{span} {e['title']}"
                        f"{where}{tail(e)}")

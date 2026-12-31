@@ -70,7 +70,7 @@ class Shared(unittest.TestCase):
     def test_bad_writes_are_refused_and_write_nothing(self):
         for e in ({}, {"kind": "tone", "title": "x"}, plan("Lunch", end="2026-03-03T17:00"),
                   plan("Lunch", start="tomorrow"), plan("Lunch", mood="sad"), plan("x" * 81),
-                  {"kind": "plan", "title": "Lunch"}, plan("Lunch", start="2029-01-01T10:00", end="2029-01-01T11:00"),
+                  {"kind": "plan", "title": "Lunch"}, plan("Lunch", start="2026-03-03T18:00 CST"), plan("Lunch", start="2029-01-01T10:00", end="2029-01-01T11:00"),
                   {"kind": "place", "city": "Denver", "from": "2026-03-05", "until": "2026-03-03"},
                   plan("Lunch", source="psychic"), {"kind": "correct", "of": "nope", "says": "no"},
                   plan(["Lunch"]), {"kind": "news", "title": "see https://example.com"},
@@ -155,6 +155,20 @@ class Shared(unittest.TestCase):
         self.assertEqual(subprocess.run([*me, "add", '{"kind":"news","title":"Concert moved"}']).returncode, 0)
         self.assertIn("Concert moved", subprocess.run([*me, "read"], capture_output=True, text=True).stdout)
         self.assertEqual(subprocess.run([*me, "add", "{"], capture_output=True).returncode, 2)
+
+    def test_a_plan_may_have_no_known_end(self):
+        self.s.add("ann", {"kind": "plan", "title": "Tea with Sam", "start": "2026-03-03T10:30"},
+                   {"kind": "plan", "title": "Street fair", "start": "2026-03-04"})
+        text = as_text(self.s.view())
+        self.assertIn("2026-03-03 10:30 Tea with Sam", text)
+        self.assertIn("2026-03-04 Street fair", text)
+
+    def test_news_too_old_to_show_is_refused(self):
+        with self.assertRaises(Refused):
+            self.s.add("ann", {"kind": "news", "title": "Concert moved", "when": "2026-02-25"})
+        self.s.add("ann", {"kind": "news", "title": "Concert moved", "when": "2026-03-01"})
+        self.s._now = datetime(2026, 3, 20, 12, 0, tzinfo=TZ)
+        self.assertEqual((self.s.view()["news"], self.s.unreadable), ([], 0))
 
 
 if __name__ == "__main__":
