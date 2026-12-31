@@ -8,7 +8,7 @@
     {
       "name": "usercontext",
       "source": "./",
-      "description": "Keeps a short, dated picture of the owner's day, with a week of memory behind it.",
+      "description": "A daily context file for your agent: what is on today, what moved, what news landed and whether you have seen it, and what could not be checked.",
       "category": "productivity"
     }
   ]

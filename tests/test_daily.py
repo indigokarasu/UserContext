@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -531,6 +532,21 @@ class Docs(DailyCase):
         self.assertIn(f"\n  version: {version}\n", (self.ROOT / "SKILL.md").read_text())
         newest = (self.ROOT / "CHANGELOG.md").read_text().split("## [")[1]
         self.assertTrue(newest.startswith(version + "]"))
+
+    def test_the_readme_shows_the_real_output(self):
+        for day in ("tuesday", "wednesday"):
+            found = json.loads((self.ROOT / "examples" / f"{day}.json").read_text())
+            out = self.run_day(3 if day == "tuesday" else 4, found)
+        shown = (self.ROOT / "README.md").read_text().split("```markdown\n")[1].split("```")[0]
+        real = out[out.index("### Snapshot"):out.index("<!-- end")]
+        self.assertEqual(shown.strip(), real.strip())
+
+    def test_the_newest_version_has_release_notes(self):
+        version = json.loads((self.ROOT / ".claude-plugin/plugin.json").read_text())["version"]
+        made = subprocess.run([sys.executable, str(self.ROOT / ".github/release_notes.py"),
+                               f"v{version}"], capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stderr)
+        self.assertRegex(made.stdout, r"(?m)^- ")
 
     def test_the_example_input_runs(self):
         text = (self.ROOT / "SKILL.md").read_text()

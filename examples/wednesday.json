@@ -1,0 +1,19 @@
+{
+  "calendar": {
+    "from": "2026-03-03", "to": "2026-03-11", "calendars": {"own": "ok"},
+    "events": [
+      {"id": "a1", "title": "Standup", "start": "2026-03-04T09:00:00-06:00", "end": "2026-03-04T09:15:00-06:00", "calendar": "own"},
+      {"id": "a2", "title": "Research readout", "start": "2026-03-04T13:00:00-06:00", "end": "2026-03-04T14:00:00-06:00", "calendar": "own"},
+      {"id": "a3", "title": "Flight to Denver", "start": "2026-03-05T08:10:00-06:00", "end": "2026-03-05T10:55:00-06:00", "calendar": "own"}
+    ]
+  },
+  "news": [
+    {"when": "2026-03-03 16:05", "source": "email", "event": "approval", "topic": "work", "about": "the grant proposal", "seen": true, "size": "big"},
+    {"when": "2026-03-03 23:40", "source": "email", "event": "unexpected_bill", "topic": "home", "about": "the boiler repair", "seen": false, "size": "medium"}
+  ],
+  "tone": [
+    {"when": "2026-03-03 16:30", "source": "messages", "mood": "relieved", "topic": "work", "about": "the grant proposal", "size": "big"}
+  ],
+  "week": "Denver offsite from Thursday; report due Monday",
+  "sources": {"email": "ok", "messages": "ok", "sessions": "failed"}
+}

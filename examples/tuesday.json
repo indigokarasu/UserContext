@@ -1,0 +1,19 @@
+{
+  "calendar": {
+    "from": "2026-03-02", "to": "2026-03-10", "calendars": {"own": "ok"},
+    "events": [
+      {"id": "a1", "title": "Standup", "start": "2026-03-04T09:00:00-06:00", "end": "2026-03-04T09:15:00-06:00", "calendar": "own"},
+      {"id": "a2", "title": "Research readout", "start": "2026-03-04T11:00:00-06:00", "end": "2026-03-04T12:00:00-06:00", "calendar": "own"},
+      {"id": "a3", "title": "Flight to Denver", "start": "2026-03-05T08:10:00-06:00", "end": "2026-03-05T10:55:00-06:00", "calendar": "own"}
+    ]
+  },
+  "tone": [
+    {"when": "2026-03-02 18:20", "source": "messages", "mood": "anxious", "topic": "work", "about": "the grant proposal", "size": "big"}
+  ],
+  "places": [
+    {"city": "Chicago", "until": "2026-03-05"},
+    {"city": "Denver", "from": "2026-03-05", "until": "2026-03-07"}
+  ],
+  "week": "Denver offsite from Thursday; report due Monday",
+  "sources": {"email": "ok", "messages": "ok", "sessions": "ok"}
+}

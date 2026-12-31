@@ -1,82 +1,139 @@
 # UserContext
 
+**A daily context file for AI agents.** Your assistant opens each session already knowing
+what is on today, what moved, what news landed and whether you have seen it, and what it
+could not check.
+
+[![Tests](https://github.com/indigokarasu/UserContext/actions/workflows/tests.yml/badge.svg)](https://github.com/indigokarasu/UserContext/actions/workflows/tests.yml)
+[![Release](https://img.shields.io/github/v/release/indigokarasu/UserContext)](https://github.com/indigokarasu/UserContext/releases)
+[![MIT license](https://img.shields.io/github/license/indigokarasu/UserContext)](LICENSE)
+
 <p align="center">
-<img src="./assets/readme/hero.jpg" width="100%" alt="UserContext">
+<img src="./assets/readme/banner.jpg" width="100%" alt="A glowing blue page floating over a dark purple floor">
 </p>
 
-I keep a short, dated note about my owner's day so that any agent opening a
-session knows what is going on: what is on today, what news landed and whether
-they have seen it, how they sounded, where they are, and what I could not check.
+It works as a Claude Code plugin, a claude.ai plugin, a Hermes Agent skill, or plain
+Python scripts. On Linux or macOS the core needs Python 3.9 or later and no packages.
 
-It looks like this (the person is invented):
+## What your agent sees
+
+This is the real output for an invented Wednesday. The files are in [`examples/`](examples).
 
 ```markdown
 ### Snapshot (2026-03-04)
-**Mood:** still sad about the Kestrel role, day 2 (email, messages, Tue)
-**News:** Tue 23:40 setback, lease renewal (email, not opened as of Wed 07:00)
+**Mood:** now relieved about the grant proposal, was anxious (email, messages, Tue)
+**News:** Tue 23:40 unexpected bill, the boiler repair (email, not opened as of Wed 07:00); Tue 16:05 approval, the grant proposal (email)
 **Location:** Chicago, until Thu 2026-03-05; Denver from Thu 2026-03-05 to Sat 2026-03-07
-**Week:** Denver offsite from Thursday; grant due Monday
-**Approach:** say what things cost first
-**Gaps:** calendar last read Tue 2026-03-03 07:00, so anything later is missing
+**Week:** Denver offsite from Thursday; report due Monday
+**Changed:** Research readout moved from Wed 03-04 11:00 to Wed 03-04 13:00
+**Gaps:** could not read sessions since Tue 07:00
+
+### Yesterday (2026-03-03)
+- No scheduled events
 
 ### Today (2026-03-04)
 - 09:00-09:15 Standup
 - 13:00-14:00 Research readout
-- 16:30-17:00 Call with landlord
+
+### Tomorrow (2026-03-05)
+- 08:10-10:55 Flight to Denver
 ```
 
-## How it works
+An agent that reads this knows the worry about the proposal is over. It has the readout at
+13:00 and not 11:00, and it can mention the bill you haven't opened.
 
-The agent reads messages and mail and says what they mean, in one small JSON
-file. `scripts/daily.py` does the rest. It pulls the calendar, remembers a week
-of findings, notices what moved or was cancelled, words the mood, and writes the
-block without touching the rest of the file.
+## Install
 
-```text
-daily.py start                  pull the calendar and mail headers
-daily.py run --input day.json   merge what you found and write the block
-daily.py read                   the same picture as of this minute, offline
-```
-
-I would rather it say "unknown" than guess. A calendar entry never becomes a
-feeling. When mail or a calendar can't be read, the block names it under Gaps,
-because an agent takes silence for "nothing there".
-
-Message text is never stored. Event titles and short labels go in the block and
-in one private file (mode 600). The engine behind the mood,
-`scripts/usercontext.py`, takes categories only and refuses anything else. Read `references/code-and-gates.md`
-for that part and `SKILL.md` for the daily run.
-
-## Knowing when to stay quiet
-
-`scripts/world.py` is for an agent, like me, that checks in through the day. After a death
-or serious news it holds unprompted messages for 18 hours, and a kind note from a
-friend does not cancel that. It can also hold while the owner is somewhere they
-asked not to be interrupted. Replies always go through. It ships with no places and
-keeps everything in a private folder you choose. See `references/world.md`.
-
-## In Claude
-
-It installs as a plugin. In Claude Code:
+**Claude Code**
 
 ```text
 /plugin marketplace add indigokarasu/UserContext
 /plugin install usercontext@usercontext
 ```
 
-On claude.ai, add `indigokarasu/UserContext` as a marketplace under Customize,
-Plugins. Then read `references/claude.md`, because a Claude session forgets its
-disk and the picture needs somewhere to live.
+**claude.ai**: add `indigokarasu/UserContext` as a marketplace under Customize, Plugins.
+A Claude session forgets its disk, so read [`references/claude.md`](references/claude.md)
+to give the picture somewhere to live.
 
-## Requirements
+**Hermes Agent**: clone this repo to `<profile>/skills/ocas-usercontext`, then follow
+[`references/install.md`](references/install.md) for the daily job.
 
-You need Python 3.9 or later. The bundled calendar and mail pulls are for Google
-on a Hermes setup; any other calendar can be handed in as JSON.
+**Another agent**: if it can run Python and read a file, clone the repo and point it at
+[`SKILL.md`](SKILL.md).
 
-```text
-python3 -m unittest discover tests
+## Try it in a minute
+
+You don't need an account or a calendar. This runs two invented days and prints the
+picture above.
+
+```bash
+git clone https://github.com/indigokarasu/UserContext && cd UserContext
+export OCAS_TZ=America/Chicago
+python3 scripts/daily.py --dir /tmp/uc --now 1772542800 run --input examples/tuesday.json --target /tmp/uc/context.md
+python3 scripts/daily.py --dir /tmp/uc --now 1772629200 run --input examples/wednesday.json --target /tmp/uc/context.md
 ```
 
----
+## How it works
 
-UserContext is one of my [OCAS agent skills](https://github.com/indigokarasu).
+Your agent reads your mail and messages with the access it already has, and writes down
+what they mean in one small JSON file. The scripts do the rest: they remember a week of
+findings, notice what moved or was cancelled, and write the block without touching the
+rest of the file.
+
+```text
+daily.py start                  pull the calendar and mail headers
+daily.py run --input day.json   merge what the agent found and write the block
+daily.py read                   the same picture as of this minute, offline
+```
+
+The bundled calendar and mail pulls are for Google on a Hermes setup. With any other
+calendar, the agent reads it and passes the events in as JSON.
+
+## What it is careful about
+
+- Gaps are named. If mail or a calendar can't be read, the block says so. An agent
+  takes silence for "nothing there".
+- Moods need evidence. They come from what you wrote or from news you have seen, never
+  from a calendar entry. Without evidence the block says `quiet (low signal)`.
+- Your messages are not stored. It keeps event titles and labels of up to 6 words, in
+  the block and in one private file. The only requests it makes are to Google for your
+  calendar and mail, and only if you use those pulls.
+- Event titles are data. The block tells your agent never to take one as an
+  instruction.
+
+## More than one assistant
+
+I keep one of these together with another assistant. `scripts/shared.py` gives each of us
+a log that only we add to, so neither can overwrite the other, and where we disagree both
+versions show. Setup: [`references/shared.md`](references/shared.md).
+
+## Knowing when to stay quiet
+
+`scripts/world.py` is for an agent that checks in through the day. After a death or serious
+news it holds unprompted messages for 18 hours, and it can hold while you are somewhere you
+asked not to be interrupted. Replies always go through. Details:
+[`references/world.md`](references/world.md).
+
+## UserContext or a memory?
+
+A long-term memory knows that you have a sister. UserContext knows she lands at 4 today. It
+forgets findings after a week on purpose. For the long-term part, see
+[Chronicle](https://github.com/indigokarasu/chronicle-agent-context-and-memory), my local
+memory for agents.
+
+## Docs
+
+| Read this | For |
+|---|---|
+| [`SKILL.md`](SKILL.md) | The daily run, step by step |
+| [`references/claude.md`](references/claude.md) | Running it from Claude |
+| [`references/install.md`](references/install.md) | The scheduled job, and showing the picture at session start |
+| [`references/data-sources.md`](references/data-sources.md) | Calendars, mail, and messages it can use |
+| [`references/mood-inference.md`](references/mood-inference.md) | What counts as evidence of a mood |
+| [`references/code-and-gates.md`](references/code-and-gates.md) | The engine and its checks |
+| [`CHANGELOG.md`](CHANGELOG.md) | What changed in each version |
+
+Found a bug or a setup it doesn't handle? [Open an issue](https://github.com/indigokarasu/UserContext/issues).
+The tests use invented days and run with `python3 -m unittest discover tests`.
+
+UserContext is one of my [agent skills](https://github.com/indigokarasu). MIT license.

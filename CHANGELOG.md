@@ -1,5 +1,20 @@
 # Changelog
 
+## [3.7.1] (2026-12-31)
+
+### Added
+- `examples/`: two invented days you can run without an account. The README shows their
+  output, and a test fails when the two stop matching
+- Every version tag now gets a release page made from this file. The old automation only
+  ever made the first one
+
+### Changed
+- README rewritten around what your agent sees, how to install it, and what it stores
+- A shared plan no longer needs an end time. Without one, a timed plan shows its start
+  and an all-day plan is one day
+- Shared news that is too old to show is refused with the reason. It used to be accepted
+  and never appear
+
 ## [3.7.0] (2026-12-31)
 
 One agent can now use this to decide when to leave the owner alone. The daily run

@@ -2,19 +2,20 @@
 license: MIT
 name: ocas-usercontext
 description: >
-  Maintains a compressed `## Daily Context` block in the owner's USER.md:
-  an evidence-grounded snapshot of mood, location, week theme, and
-  yesterday/today/tomorrow bullets, inferred from whatever signal sources the
-  setup exposes (calendar, session history, email, long-term memory). Use when
-  the daily context block needs refreshing, when its scheduled job has failed,
-  when the owner asks for a status snapshot, or before an answer that depends
-  on what is going on in their day or week. Keywords: daily context, user
-  snapshot, mood inference, USER.md update, personal briefing. NOT for weather,
-  long-term planning, or advice.
+  Keeps a short daily context file about the owner, so an agent starts each
+  session knowing what is on today, what moved or was cancelled, what news
+  landed and whether they have seen it, how they sounded, where they are, and
+  what could not be checked. Use when the Daily Context block or USER.md needs
+  refreshing, when its scheduled job has failed, when the owner asks for a
+  status snapshot, before an answer that depends on their day or week, before
+  reaching out unprompted, or when several assistants should share one picture
+  of the owner's plans. Keywords: daily context, user context, USER.md,
+  personal briefing, calendar changes, mood inference, proactive agent. NOT for
+  weather, long-term planning, or advice.
 source: https://github.com/indigokarasu/UserContext
 metadata:
   author: Indigo Karasu (indigokarasu)
-  version: 3.7.0
+  version: 3.7.1
   hermes:
     tags: [context, daily, cron]
     category: infrastructure
