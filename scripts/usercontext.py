@@ -34,6 +34,7 @@ import os
 import sys
 import tempfile
 import time
+from datetime import date
 from pathlib import Path
 
 SCHEMA_VERSION = 1
@@ -72,6 +73,26 @@ STATE_FIELDS = {
     "slug", "source", "since", "confirmed", "status",
     "register_effects", "closes_when",
 }
+# Fixed vocabularies, not free slugs. A free slug can carry a diagnosis, a
+# name, or an address with underscores in it, and state slugs are printed
+# into prompts. Add a category here rather than widening the check.
+STATE_SLUGS = {
+    "job_search", "job_change", "money_stress", "home_move", "home_project",
+    "extended_travel", "caregiving", "family_change", "relationship_change",
+    "bereavement", "big_deadline", "creative_project", "event_planning",
+    "low_capacity",
+}
+STATE_STATUSES = {"active", "closed"}
+CLOSE_CONDITIONS = {
+    "owner_says", "date_passed", "project_done", "offer_accepted",
+    "moved_in", "returned_home", "paid_off",
+}
+UNLISTED = "unlisted"      # printed in place of a slug stored before this list
+PLACE_CATEGORIES = {
+    "home", "second_home", "friends_home", "work", "hotel", "airport",
+    "in_transit", "restaurant", "shop", "gym", "venue", "outdoors",
+    "appointment", "other",
+}
 STATE_SOURCES = {"owner_said", "landed_change"}
 REGISTER_EFFECTS = {
     "name_wins_specifically", "cost_up_front", "no_spending_pitches",
@@ -85,6 +106,12 @@ SNAPSHOT_FIELDS = {
     "destination_set", "minutes_to_arrival_bucket", "at_destination",
     "phone_moving_driving_speed", "location_age_s", "vehicle_field_age_s",
     "asked_about_vehicle", "correction_in_progress", "serious_bad_news",
+}
+# Facts about the moment that switch play and warmth off and hold proactive
+# outreach. Set or cleared by `now`, kept in state, expired by age.
+MOMENT_FLAGS_MAX_AGE_H = {
+    "serious_bad_news": 18.0,
+    "correction_in_progress": 1.0,
 }
 PLACE_IMPLICATIONS = {
     "protect_time", "do_not_interrupt", "with_friends", "errand_mode",
@@ -103,6 +130,8 @@ GUIDANCE_TOKENS = REGISTER_EFFECTS | {
 WINDOW_H = 36.0            # signals older than this do not aggregate
 WEEK_WINDOW_H = 24.0 * 7
 SIGNAL_HALF_LIFE_H = 12.0
+WEEK_HALF_LIFE_H = 72.0    # the week view must outlast a day or two
+DAY_AHEAD_H = 48.0
 POSTURE_HALF_LIFE_H = 6.0
 POSTURE_MAX_AGE_H = 18.0   # stale posture shapes nothing
 CONFIDENCE_FLOOR = 0.35    # below this a dimension does not exist
@@ -208,8 +237,10 @@ def validate_state_record(raw) -> dict:
     unknown = set(raw) - STATE_FIELDS
     if unknown:
         raise Refused(f"state unknown fields: {sorted(unknown)}")
-    if not _is_slug(raw.get("slug")):
-        raise Refused("state slug must be a lowercase slug")
+    if raw.get("slug") not in STATE_SLUGS:
+        raise Refused(f"state slug must be one of {sorted(STATE_SLUGS)}")
+    if raw.get("status", "active") not in STATE_STATUSES:
+        raise Refused("status must be active or closed")
     if raw.get("source") not in STATE_SOURCES:
         raise Refused(
             "underlying states join only from the owner's words "
@@ -219,13 +250,17 @@ def validate_state_record(raw) -> dict:
         raise Refused("register_effects must be allowlisted tokens")
     for field in ("since", "confirmed"):
         value = raw.get(field)
-        if value is not None and not (
-            isinstance(value, str) and len(value) == 10 and value[4] == "-"
-        ):
+        if value is None:
+            continue
+        try:
+            valid = date.fromisoformat(value).isoformat() == value
+        except (TypeError, ValueError):
+            valid = False
+        if not valid:
             raise Refused(f"{field} must be YYYY-MM-DD")
     closes = raw.get("closes_when")
-    if closes is not None and not _is_slug(closes):
-        raise Refused("closes_when must be a slug")
+    if closes is not None and closes not in CLOSE_CONDITIONS:
+        raise Refused(f"closes_when must be one of {sorted(CLOSE_CONDITIONS)}")
     return {
         "slug": raw["slug"],
         "source": raw["source"],
@@ -258,12 +293,16 @@ def validate_snapshot(raw) -> dict:
         if raw.get(field) is not None and raw[field] not in allowed:
             raise Refused(f"{field} not allowed")
     place = raw.get("place_category")
-    if place is not None and not _is_slug(place):
-        raise Refused("place_category must be a slug, never an address")
+    if place is not None and place not in PLACE_CATEGORIES:
+        raise Refused(f"place_category must be one of {sorted(PLACE_CATEGORIES)}")
+    for flag in MOMENT_FLAGS_MAX_AGE_H:
+        if flag in raw and not isinstance(raw[flag], bool):
+            raise Refused(f"{flag} must be true or false")
     return dict(raw)
 
 
-def aggregate(signals: list[dict], now: float, window_h: float = WINDOW_H):
+def aggregate(signals: list[dict], now: float, window_h: float = WINDOW_H,
+              half_life_h: float = SIGNAL_HALF_LIFE_H):
     """Aggregate signals into mood dimensions.
 
     Recency decay, dedup by id, noisy-or per mood and topic,
@@ -277,6 +316,8 @@ def aggregate(signals: list[dict], now: float, window_h: float = WINDOW_H):
     has_interaction = False
     for sig in signals:
         age_h = (now - sig["ts"]) / 3600.0
+        if age_h < 0 and sig["kind"] in CONTEXT_KINDS:
+            continue  # upcoming schedule: counted by rollup_ahead
         if sig["ts"] > now + FUTURE_SKEW_S or age_h > window_h:
             skipped += 1
             continue
@@ -294,7 +335,7 @@ def aggregate(signals: list[dict], now: float, window_h: float = WINDOW_H):
             has_interaction = True
         weight = (
             sig["strength"] * sig["confidence"]
-            * 0.5 ** (max(age_h, 0.0) / SIGNAL_HALF_LIFE_H)
+            * 0.5 ** (max(age_h, 0.0) / half_life_h)
         )
         key = (sig["mood"], sig["topic"])
         group = groups.setdefault(key, {"weights": [], "sources": set()})
@@ -352,7 +393,7 @@ def forecast(dimensions: list[dict], states: list[dict],
         return {
             "abstained": True, "axes": {}, "guidance": ["ordinary_register"],
             "confidence": 0.0,
-            "active_states": [s["slug"] for s in active],
+            "active_states": printable_slugs(s["slug"] for s in active),
         }
     axes = {axis: 0.5 for axis in MINDSET_AXES}
     for dim in dimensions:
@@ -382,7 +423,7 @@ def forecast(dimensions: list[dict], states: list[dict],
     return {
         "abstained": False, "axes": axes, "guidance": sorted(guidance),
         "confidence": confidence,
-        "active_states": [s["slug"] for s in active],
+        "active_states": printable_slugs(s["slug"] for s in active),
     }
 
 
@@ -401,6 +442,69 @@ def rollup(signals: list[dict], now: float, window_h: float) -> dict:
         key = sig["kind"] if sig["mood"] is None else f"{sig['kind']}:{sig['mood']}"
         counts[key] = counts.get(key, 0) + 1
     return counts
+
+
+def rollup_ahead(signals: list[dict], now: float, window_h: float) -> dict:
+    """Upcoming schedule and location counts by topic inside a window.
+
+    Only context kinds can lie ahead. A tone or an outcome dated in the
+    future has not happened, so it is not counted.
+    """
+    counts: dict[str, int] = {}
+    seen = set()
+    for sig in signals:
+        ahead_h = (sig["ts"] - now) / 3600.0
+        if sig["kind"] not in CONTEXT_KINDS or not 0 < ahead_h <= window_h:
+            continue
+        if sig["id"] is not None:
+            if sig["id"] in seen:
+                continue
+            seen.add(sig["id"])
+        key = f"{sig['kind']}:{sig['topic']}"
+        counts[key] = counts.get(key, 0) + 1
+    return counts
+
+
+def set_moment_flags(state: dict, snapshot: dict, now: float) -> bool:
+    """Store the moment flags a snapshot carries. True sets, False clears,
+    absent leaves as is. Returns whether the state changed."""
+    present = [f for f in MOMENT_FLAGS_MAX_AGE_H if f in snapshot]
+    if not present:
+        return False
+    flags = dict(state.get("moment_flags", {}))
+    for flag in present:
+        if snapshot[flag]:
+            flags[flag] = now
+        else:
+            flags.pop(flag, None)
+    state["moment_flags"] = flags
+    return True
+
+
+def live_moment_flags(state: dict, now: float) -> list[str]:
+    return sorted(
+        flag for flag, set_at in state.get("moment_flags", {}).items()
+        if flag in MOMENT_FLAGS_MAX_AGE_H
+        and (now - set_at) / 3600.0 <= MOMENT_FLAGS_MAX_AGE_H[flag])
+
+
+def effective_guidance(state: dict, now: float) -> list[str]:
+    """Guidance to act on now. Every reader goes through here, so a live
+    moment flag wins over the stored forecast, a stale one, or none."""
+    fc = state.get("forecast", {})
+    if fc.get("abstained", True) or decayed_confidence(state, now) == 0.0:
+        guidance = {"ordinary_register"}
+    else:
+        guidance = set(fc.get("guidance", []))
+    if live_moment_flags(state, now):
+        guidance -= {"play_back", "warmth", "ordinary_register"}
+        guidance.add("presence_only")
+    return sorted(guidance)
+
+
+def printable_slugs(slugs) -> list[str]:
+    """State files written before the fixed list may hold free slugs."""
+    return [s if s in STATE_SLUGS else UNLISTED for s in slugs]
 
 
 def now_gates(snapshot: dict) -> dict:
@@ -465,7 +569,7 @@ def now_gates(snapshot: dict) -> dict:
 def proactive_gate(state: dict, now: float,
                    place_implications=()) -> dict:
     """Hold or allow proactive outreach. Replies never call this."""
-    reasons = []
+    reasons = live_moment_flags(state, now)
     fc = state.get("forecast", {})
     age_h = (now - state.get("computed_at", 0)) / 3600.0
     fresh = age_h <= POSTURE_MAX_AGE_H
@@ -501,7 +605,7 @@ def decayed_confidence(state: dict, now: float) -> float:
 
 def build_state(signals, states, now) -> dict:
     day_dims, skipped = aggregate(signals, now, WINDOW_H)
-    week_dims, _ = aggregate(signals, now, WEEK_WINDOW_H)
+    week_dims, _ = aggregate(signals, now, WEEK_WINDOW_H, WEEK_HALF_LIFE_H)
     return {
         "schema": SCHEMA_VERSION,
         "computed_at": now,
@@ -509,10 +613,13 @@ def build_state(signals, states, now) -> dict:
         "underlying_states": states,
         "week": {
             "happened": rollup(signals, now, WEEK_WINDOW_H),
+            "ahead": rollup_ahead(signals, now, WEEK_WINDOW_H),
             "dimensions": week_dims,
+            "forecast": forecast(week_dims, states),
         },
         "day": {
             "happened": rollup(signals, now, 48),
+            "ahead": rollup_ahead(signals, now, DAY_AHEAD_H),
             "dimensions": day_dims,
         },
         "forecast": forecast(day_dims, states),
@@ -526,15 +633,15 @@ def narrate_line(state: dict, now: float) -> str:
     conf = decayed_confidence(state, now)
     fc = state.get("forecast", {})
     age_h = round(max((now - state.get("computed_at", now)) / 3600.0, 0.0), 1)
-    states = ",".join(fc.get("active_states", [])) or "none"
+    states = ",".join(printable_slugs(fc.get("active_states", []))) or "none"
+    guide = ",".join(effective_guidance(state, now)) or "ordinary_register"
     if conf == 0.0 or fc.get("abstained", True):
-        return f"context abstained states={states} age_h={age_h} guide ordinary_register"
+        return f"context abstained states={states} age_h={age_h} guide {guide}"
     axes = fc.get("axes", {})
     axis_part = " ".join(
         f"{a}:{axes[a]:.2f}" for a in
         ("stress_load", "initiative_tolerance", "warmth_need") if a in axes
     )
-    guide = ",".join(fc.get("guidance", [])) or "ordinary_register"
     return (f"context states={states} {axis_part} "
             f"guide {guide} age_h={age_h} conf={conf:.2f}")
 
@@ -604,14 +711,20 @@ def main(argv=None) -> int:
         if args.cmd == "update":
             raw = json.loads(Path(args.signals_file).read_text())
             signals = validate_signals(raw)
+            flags = state.get("moment_flags", {})
             state = build_state(signals, state.get("underlying_states", []), now)
+            state["moment_flags"] = flags
             save_state(path, state)
             print(json.dumps({"abstained": state["forecast"]["abstained"],
                               "skipped": state["skipped"],
                               "dimensions": len(state["day"]["dimensions"])}))
         elif args.cmd == "show":
+            fc = dict(state.get("forecast", {}))
+            fc["active_states"] = printable_slugs(fc.get("active_states", []))
             view = {"depth": args.depth,
-                    "forecast": state.get("forecast"),
+                    "forecast": fc,
+                    "guidance_now": effective_guidance(state, now),
+                    "moment_flags": live_moment_flags(state, now),
                     "decayed_confidence": decayed_confidence(state, now)}
             if args.depth in ("week", "day"):
                 view[args.depth] = state.get(args.depth, {})
@@ -620,7 +733,12 @@ def main(argv=None) -> int:
             print(narrate_line(state, now))
         elif args.cmd == "now":
             snap = json.loads(Path(args.snapshot_file).read_text())
-            print(json.dumps(now_gates(snap), indent=1, sort_keys=True))
+            view = now_gates(snap)
+            if set_moment_flags(state, snap, now):
+                save_state(path, state)
+            view["guidance_now"] = effective_guidance(state, now)
+            view["moment_flags"] = live_moment_flags(state, now)
+            print(json.dumps(view, indent=1, sort_keys=True))
         elif args.cmd == "gate":
             if args.kind == "reply":
                 print(json.dumps({"decision": "allow", "reasons": [],
@@ -639,7 +757,8 @@ def main(argv=None) -> int:
                 existing = next(
                     (s for s in state.get("underlying_states", [])
                      if s["slug"] == args.slug), None)
-                if existing:
+                # An unlisted slug from an older file is removed, not kept.
+                if existing and args.slug in STATE_SLUGS:
                     existing = {**existing, "status": "closed"}
                     states.append(existing)
             else:
@@ -655,9 +774,12 @@ def main(argv=None) -> int:
             # Recompute forecast guidance against held dimensions.
             dims = state.get("day", {}).get("dimensions", [])
             state["forecast"] = forecast(dims, states)
+            if "week" in state:
+                state["week"]["forecast"] = forecast(
+                    state["week"].get("dimensions", []), states)
             save_state(path, state)
-            print(json.dumps({"states": [s["slug"] for s in states
-                                         if s["status"] == "active"]}))
+            print(json.dumps({"states": printable_slugs(
+                s["slug"] for s in states if s["status"] == "active")}))
         elif args.cmd == "summary":
             print(summary_markdown(state, now))
     except Refused as exc:

@@ -9,12 +9,12 @@ decays, abstains, and decides posture.
 
 ## Three depths
 
-- **Week, light.** Last 7 days happened, this week happening, next
-  7 days will happen. Cached rollups and a week forecast. Ordinary
-  replies and the proactive gate read this.
-- **Day, medium.** Yesterday and today happened, today happening,
-  rest of today and tomorrow will happen. Day forecast of mood and
-  mindset. Planning, briefings, and debriefs read this.
+- **Week, light.** Last 7 days happened, next 7 days ahead. Cached
+  rollups and a week forecast with a 72 hour half life. Ordinary
+  replies read this.
+- **Day, medium.** Last 48 hours happened, next 48 hours ahead. Day
+  forecast of mood and mindset. Planning, briefings, debriefs, and
+  the proactive gate read this.
 - **Now, heavy.** Last hours, current moment, next hours. Computed
   on demand from Week and Day state plus a Now snapshot of derived
   flags the agent supplies from live reads. Where, what, and
@@ -40,11 +40,22 @@ feelings. Transactional email without affective language is not
 emotional evidence. The same outcome seen on two channels dedups
 by `id` and counts once.
 
+State slugs, `closes_when`, and `place_category` come from fixed lists
+in the script (`STATE_SLUGS`, `CLOSE_CONDITIONS`, `PLACE_CATEGORIES`),
+never free text, because a free slug can spell out a diagnosis or
+someone's address. A slug stored by an older version prints as `unlisted`, and
+closing it removes it.
+
+`update` replaces the previous batch. To fill the week view, send every
+signal from the last 7 days and the schedule for the next 7 each time.
+Upcoming schedule and location signals are counted under `ahead`. A
+tone or outcome dated in the future is skipped.
+
 ## Forecast
 
 Aggregation is deterministic: recency decay with a 12 hour signal
-half life, noisy-or per mood and topic, same-topic positive and
-negative conflict penalty, confidence caps of 0.50 for a single
+half life (72 hours in the week view), noisy-or per mood and topic,
+same-topic positive and negative conflict penalty, confidence caps of 0.50 for a single
 signal, 0.60 with no interaction signal, 0.70 overall. Below 0.35
 a dimension does not exist. Thin signal abstains, and abstaining is
 correct, not failure.
@@ -55,6 +66,11 @@ table from dimensions, never freeform agent numbers. Guidance tokens
 come from an allowlist and shape register and initiative. They are
 never narrated to the owner. Warmth and play guidance are hard off
 during grief, serious bad news, and corrections.
+
+`now` records `serious_bad_news` and `correction_in_progress` in state:
+true sets, false clears, absent leaves as is. While one is live,
+`narrate`, `summary`, `show`, and the proactive gate all honor it, even
+with no forecast. Bad news expires after 18 hours, a correction after 1.
 
 Posture decays with a 6 hour half life and shapes nothing after
 18 hours. A stale forecast is no forecast, never a finding.
@@ -87,8 +103,8 @@ state at once through the `state` command.
 - **Destination gate.** A trusted vehicle destination suppresses
   calendar destination inference. Already at the destination
   suppresses traffic and leave-by computation.
-- **Proactive gate.** Hold on presence-only guidance, low
-  initiative tolerance, high stress with low tolerance, or place
+- **Proactive gate.** Hold on a live moment flag, presence-only
+  guidance, low initiative tolerance, high stress with low tolerance, or place
   implications. Holds defer discretionary outreach only. Replies
   are never gated. Real conflicts, cancellations, hazards, and
   hard deadlines are the caller's standing rule, not this gate.
@@ -138,4 +154,6 @@ Coverage includes whole-batch refusal, context kinds carrying no
 mood, abstention, caps, dedup, transactional mail, conflict
 penalty, states creating nothing alone, warmth hard off, vehicle
 key and timestamp gates, ownership, leave-by suppression, proactive
-hold, stale forecast, and state file mode.
+hold, stale forecast, state file mode, moment flags, fixed vocabularies,
+and the week view. `tests/test_helpers.py` runs the calendar and email
+helpers against a fake Google module.

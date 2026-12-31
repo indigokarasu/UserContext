@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Tests for scripts/usercontext.py. Run: python3 -m unittest discover tests"""
 
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -167,6 +169,148 @@ class Gates(unittest.TestCase):
         later = NOW + 24 * 3600
         self.assertEqual(uc.decayed_confidence(state, later), 0.0)
         self.assertIn("abstained", uc.narrate_line(state, later))
+
+
+class MomentFlags(unittest.TestCase):
+    """Bad news and corrections, through the same commands an agent runs."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.state = self.dir / "state.json"
+
+    def run_cli(self, *args, now=NOW):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(io.StringIO()):
+            rc = uc.main(["--state", str(self.state), "--now", str(now), *args])
+        return rc, out.getvalue()
+
+    def send(self, cmd, flag, payload, now=NOW):
+        path = self.dir / "in.json"
+        path.write_text(json.dumps(payload))
+        return self.run_cli(cmd, flag, str(path), now=now)
+
+    def now(self, now=NOW, **snapshot):
+        return self.send("now", "--snapshot-file", snapshot, now=now)
+
+    def playful(self):
+        self.send("update", "--signals-file", [sig(mood="connected")])
+        self.assertIn("play_back", self.run_cli("narrate")[1])
+
+    def test_each_flag_stops_play_and_holds_outreach(self):
+        for flag in ("serious_bad_news", "correction_in_progress"):
+            with self.subTest(flag):
+                self.playful()
+                self.now(**{flag: True})
+                for cmd in ("narrate", "summary"):
+                    line = self.run_cli(cmd)[1]
+                    self.assertNotIn("play_back", line)
+                    self.assertIn("presence_only", line)
+                rc, out = self.run_cli("gate", "--kind", "proactive")
+                self.assertEqual(rc, 3)
+                self.assertIn(flag, out)
+                self.assertEqual(self.run_cli("gate", "--kind", "reply")[0], 0)
+                self.now(**{flag: False})
+                self.assertIn("play_back", self.run_cli("narrate")[1])
+
+    def test_flag_holds_with_no_forecast(self):
+        self.now(serious_bad_news=True)
+        self.assertIn("presence_only", self.run_cli("narrate")[1])
+        self.assertEqual(self.run_cli("gate", "--kind", "proactive")[0], 3)
+
+    def test_flag_survives_update_and_unrelated_snapshot(self):
+        self.now(serious_bad_news=True)
+        self.send("update", "--signals-file", [sig(mood="connected")])
+        self.now(location_age_s=5)
+        self.assertNotIn("play_back", self.run_cli("narrate")[1])
+
+    def test_flags_expire(self):
+        self.now(serious_bad_news=True, correction_in_progress=True)
+        gate = lambda h: json.loads(self.run_cli(
+            "gate", "--kind", "proactive", now=NOW + h * 3600)[1])["reasons"]
+        self.assertEqual(gate(2), ["serious_bad_news"])
+        self.assertEqual(gate(19), [])
+
+    def test_text_flag_refused(self):
+        self.assertEqual(self.now(serious_bad_news="false")[0], 2)
+
+
+class FixedVocabularies(unittest.TestCase):
+    def test_free_state_slugs_refused(self):
+        for slug in ("cancer_diagnosis", "jane_doe_divorce", "x"):
+            with self.subTest(slug), self.assertRaises(uc.Refused):
+                uc.validate_state_record({"slug": slug, "source": "owner_said"})
+
+    def test_other_text_fields_refused(self):
+        for field, value in (("closes_when", "chemo_ends"),
+                             ("status", "has flu"), ("since", "1234-ab cd")):
+            with self.subTest(field), self.assertRaises(uc.Refused):
+                uc.validate_state_record({"slug": "job_search",
+                                          "source": "owner_said", field: value})
+
+    def test_address_slug_refused(self):
+        with self.assertRaises(uc.Refused):
+            uc.validate_snapshot({"place_category": "123_main_st"})
+        uc.validate_snapshot({"place_category": "home"})
+
+    def test_older_stored_slug_never_printed_and_close_removes_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.json"
+            old = {"slug": "cancer_diagnosis", "status": "active",
+                   "source": "owner_said", "register_effects": []}
+            path.write_text(json.dumps(uc.build_state(
+                uc.validate_signals([sig()]), [old], NOW)))
+            line = uc.summary_markdown(uc.load_state(path), NOW)
+            self.assertNotIn("cancer", line)
+            self.assertIn("unlisted", line)
+            # As 3.3.0 wrote it: the raw slug inside the stored forecast too.
+            raw = json.loads(path.read_text())
+            raw["forecast"]["active_states"] = ["cancer_diagnosis"]
+            path.write_text(json.dumps(raw))
+            for args in (["narrate"], ["show", "--depth", "week"]):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    uc.main(["--state", str(path), "--now", str(NOW), *args])
+                self.assertNotIn("cancer", out.getvalue())
+            with contextlib.redirect_stdout(io.StringIO()):
+                uc.main(["--state", str(path), "--now", str(NOW),
+                         "state", "close", "cancer_diagnosis"])
+            self.assertNotIn("cancer", path.read_text())
+
+
+class WeekView(unittest.TestCase):
+    def build(self, *signals):
+        return uc.build_state(uc.validate_signals(list(signals)), [], NOW)
+
+    def test_signals_from_two_days_ago_count_in_week_not_day(self):
+        state = self.build(*(sig(id=f"s{i}", ts=NOW - 48 * 3600,
+                                 strength=1.0, confidence=1.0)
+                             for i in range(3)))
+        self.assertEqual(state["day"]["dimensions"], [])
+        self.assertEqual(state["week"]["dimensions"][0]["mood"], "tense")
+        self.assertFalse(state["week"]["forecast"]["abstained"])
+
+    def test_signals_past_the_week_do_not_count(self):
+        state = self.build(sig(ts=NOW - 8 * 24 * 3600))
+        self.assertEqual(state["week"]["dimensions"], [])
+
+    def test_schedule_ahead_is_counted_by_window(self):
+        def event(i, days, **kw):
+            return sig(id=i, ts=NOW + days * 86400, kind="schedule",
+                       channel="calendar", topic="travel", mood=None, **kw)
+        state = self.build(event("a", 1), event("a", 1), event("b", 5),
+                           event("c", 9))
+        self.assertEqual(state["day"]["ahead"], {"schedule:travel": 1})
+        self.assertEqual(state["week"]["ahead"], {"schedule:travel": 2})
+        self.assertEqual(state["skipped"], 0)
+
+    def test_future_mood_is_not_evidence(self):
+        state = self.build(sig(ts=NOW + 86400))
+        self.assertEqual(state["week"]["ahead"], {})
+        self.assertEqual(state["week"]["dimensions"], [])
+        self.assertEqual(state["skipped"], 1)
 
 
 class Cli(unittest.TestCase):

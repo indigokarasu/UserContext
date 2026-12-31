@@ -67,7 +67,7 @@ def main():
     since = int((now - timedelta(hours=args.hours)).timestamp())
     try:
         r = svc.users().messages().list(
-            userId='me', q=f'after:{since//1000}', maxResults=args.max).execute()
+            userId='me', q=f'after:{since}', maxResults=args.max).execute()
     except Exception as e:
         print(json.dumps({"DEGRADED": str(e)}))
         return 0
@@ -80,6 +80,9 @@ def main():
                 userId='me', id=m['id'], format='metadata',
                 metadataHeaders=['From', 'Subject', 'Date']).execute()
         except Exception:
+            continue
+        # The search operator is a hint; internalDate (ms) is the record.
+        if int(msg.get('internalDate', 0)) < since * 1000:
             continue
         hdrs = {h['name']: h['value']
                 for h in msg.get('payload', {}).get('headers', [])}

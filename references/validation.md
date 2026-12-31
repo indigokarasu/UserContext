@@ -40,6 +40,7 @@ but never checked them, so violations shipped daily. Each item is a hard gate.
       day says `No scheduled events`.
 - [ ] **Day mapping.** Every bullet under a day heading comes from a source line
       with that same date: today's bullets dated today, tomorrow's dated tomorrow.
+      An event that covers several days belongs under each day it covers.
       Re-check each bullet's source date after writing; a bullet filed under the
       wrong day is a failed gate. Convert any UTC-stamped source timestamp to the
       host's local day *before* matching (see Signal categories). For an empty day,

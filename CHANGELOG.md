@@ -1,6 +1,17 @@
 # Changelog
 
-## [Unreleased]
+## [3.3.1] (2026-12-30)
+
+### Fixed
+- Calendar: when a query fails, the day now reads `No available calendar data`. It used to read `No scheduled events`. Trips and other events that run for several days show on every day they cover
+- Email: the lookback window works. The script was dividing seconds by 1000, so it searched from January 1970 and returned the newest 30 messages of any age
+- `serious_bad_news` and `correction_in_progress` were accepted and then ignored. Either one now turns off playful guidance and holds proactive outreach. Bad news expires after 18 hours, a correction after 1
+- The week view forgot signals within about a day. It now has its own 72 hour half life, and it counts the schedule for the next 7 days
+
+### Changed
+- State slugs, `closes_when`, and `place_category` only accept values from fixed lists in `scripts/usercontext.py`. A free slug could spell out a diagnosis or a name, and slugs get printed into prompts. If you use a custom slug, add it to the list. Custom slugs saved by 3.3.0 print as `unlisted` until you close them
+
+## [3.3.0]
 
 ### Added
 - Functional code and gates (`scripts/usercontext.py`, tests in `tests/`): Week, Day, and Now structured state, deterministic mood and mindset forecast with caps, decay, and abstention, underlying states as dated records, code-enforced gates for staleness, source kind, ownership, vehicle key, timestamps, destination, and proactive outreach, derived-category inputs only with whole-batch refusal of unknown, content, coordinate, and health fields. Design in `references/code-and-gates.md`. Skill version 3.3.0
@@ -16,7 +27,7 @@
 ### Fixed
 - Removed owner-identifying example data from templates (2026-11-05)
 
-## [3.2.0] — current
+## [3.2.0]
 
 - Compressed `## Daily Context` block in USER.md: mood, location, week theme, yesterday/today/tomorrow bullets
 - Mood inferred from interaction tone and outcome weight — never from the calendar

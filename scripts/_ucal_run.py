@@ -20,13 +20,18 @@ Exit codes:
      honestly (the JSON carries "degraded": "oauth_stale"). Degrading is NOT a
      failure: this skill reports a thin snapshot rather than aborting, so the
      cron caller must read the JSON, not the exit code, to detect staleness.
+     "degraded" is "oauth_stale" (no account worked), "not_configured" (no
+     calendar ID set), "query_failed" (every calendar query failed), or
+     "partial" (some failed; the events listed are real but may be incomplete).
   2  Usage error.
 
 I/O:
   stdout  one JSON object: {"yesterday": [...], "today": [...], "tomorrow": [...]}
           each entry "Summary, HH:MM, Location" (location omitted when absent);
-          an empty day is ["No scheduled events"], a dead-token run is
-          ["No available calendar data"] plus the "degraded" key.
+          an empty day is ["No scheduled events"], but only when every
+          calendar answered; otherwise it is ["No available calendar data"]
+          plus the "degraded" key. An event that covers several days is listed
+          on each of them ("continues" after the first, for timed events).
   stderr  which account authenticated, and per-calendar query errors.
 """
 import sys
@@ -96,12 +101,44 @@ def parse_event_time(ev):
     return None, None
 
 
+def event_label_for_date(ev, target_date):
+    """Return the time label if ev belongs on target_date, else None.
+
+    All-day events belong to every day they cover (Google's end date is
+    exclusive). Timed events belong to their start day, and also to the later
+    days they cover when they last 24 hours or more, so a late dinner that
+    crosses midnight stays on one day.
+    """
+    time_str, first_day = parse_event_time(ev)
+    if time_str is None:
+        return None
+    if first_day == target_date:
+        return time_str
+    if target_date < first_day:
+        return None
+    start, end = ev.get('start', {}), ev.get('end', {})
+    if 'date' in start:
+        if 'date' in end and target_date < datetime.fromisoformat(end['date']).date():
+            return time_str
+        return None
+    if 'dateTime' not in end:
+        return None
+    begins = datetime.fromisoformat(start['dateTime'].replace('Z', '+00:00'))
+    ends = datetime.fromisoformat(end['dateTime'].replace('Z', '+00:00'))
+    if ends - begins < timedelta(hours=24):
+        return None
+    last_day = (ends - timedelta(microseconds=1)).astimezone(TZ).date()
+    return 'continues' if target_date <= last_day else None
+
+
 def pull_events_for_date(calendar, target_date):
+    """Return (events, answered, failed) for one local day."""
     time_min = datetime.combine(target_date, datetime.min.time(), tzinfo=TZ).isoformat()
     time_max = datetime.combine(target_date + timedelta(days=1), datetime.min.time(), tzinfo=TZ).isoformat()
     all_events = []
     seen = set()  # dedup: (summary, raw start, location) across calendars
-    for cal_id in CALENDARS:
+    answered = failed = 0
+    for cal_id in dict.fromkeys(c for c in CALENDARS if c):
         try:
             result = calendar.events().list(
                 calendarId=cal_id,
@@ -113,10 +150,12 @@ def pull_events_for_date(calendar, target_date):
             ).execute()
         except Exception as e:
             print(f"Error querying calendar {cal_id}: {e}", file=sys.stderr)
+            failed += 1
             continue
+        answered += 1
         for ev in result.get('items', []):
-            time_str, ev_date = parse_event_time(ev)
-            if time_str is None or ev_date != target_date:
+            time_str = event_label_for_date(ev, target_date)
+            if time_str is None:
                 continue
             summary = ev.get('summary', '(no title)')
             location = ev.get('location', '')
@@ -129,7 +168,7 @@ def pull_events_for_date(calendar, target_date):
                 all_events.append(f"{summary}, {time_str}, {location}")
             else:
                 all_events.append(f"{summary}, {time_str}")
-    return all_events
+    return all_events, answered, failed
 
 
 def main():
@@ -144,14 +183,20 @@ def main():
         }))
         return
 
-    result = {
-        'yesterday': pull_events_for_date(calendar, today - timedelta(days=1)),
-        'today': pull_events_for_date(calendar, today),
-        'tomorrow': pull_events_for_date(calendar, today + timedelta(days=1)),
-    }
-    for day in list(result):
-        if not result[day]:
-            result[day] = ["No scheduled events"]
+    result = {}
+    answered = failed = 0
+    for day, offset in (('yesterday', -1), ('today', 0), ('tomorrow', 1)):
+        events, ok, bad = pull_events_for_date(calendar, today + timedelta(days=offset))
+        answered += ok
+        failed += bad
+        # "No scheduled events" is a claim. Make it only when every calendar
+        # answered for that day.
+        empty = "No scheduled events" if ok and not bad else "No available calendar data"
+        result[day] = events or [empty]
+    if failed:
+        result['degraded'] = 'partial' if answered else 'query_failed'
+    elif not answered:
+        result['degraded'] = 'not_configured'
     print(json.dumps(result))
 
 
