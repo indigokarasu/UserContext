@@ -347,6 +347,31 @@ class Findings(unittest.TestCase):
                          sig(id="b", mood="relieved", ts=NOW - 10 * 3600))
         self.assertEqual([d["mood"] for d in dims], ["relieved"])
 
+    def test_kindness_does_not_count_against_grief_or_serious_news(self):
+        for outcome, mood in (("loss", "grieving"), ("serious_bad_news", "sad")):
+            hard = sig(id="a", mood=None, outcome=outcome, strength=1.0)
+            alone = self.dims(hard)[0]
+            for later in (0, 1800):
+                kind = [sig(id=f"k{n}", mood=None, outcome=o, ts=NOW - 3600 + later)
+                        for n, o in enumerate(("support_received", "friend_reached_out"))]
+                dims = self.dims(*kind, hard)
+                self.assertEqual(dims[0]["mood"], mood)
+                self.assertEqual(dims[0]["confidence"], alone["confidence"])
+
+    def test_good_news_elsewhere_does_not_crowd_out_grief(self):
+        good = [sig(id=f"g{n}{t}", mood="proud", topic=t, strength=1.0, ts=NOW - n)
+                for t in ("work", "money", "creative", "home") for n in range(3)]
+        dims = self.dims(*good, sig(id="a", mood=None, outcome="loss",
+                                    topic="family", ts=NOW - 10 * 3600))
+        self.assertEqual((len(dims), dims[0]["mood"]), (3, "grieving"))
+
+    def test_relief_about_the_same_thing_turns_serious_news_but_not_grief(self):
+        relief = sig(id="b", mood="relieved", ts=NOW - 60)
+        for outcome, left in (("serious_bad_news", {"relieved"}),
+                              ("loss", {"relieved", "grieving"})):
+            dims = self.dims(sig(id="a", mood=None, outcome=outcome), relief)
+            self.assertEqual({d["mood"] for d in dims}, left)
+
     def test_no_play_while_the_strongest_mood_is_a_bad_one(self):
         fc = uc.forecast(self.dims(
             sig(id="a", mood="sad", strength=1.0), sig(id="b", mood="sad"),
@@ -384,6 +409,25 @@ class Cli(unittest.TestCase):
                 with contextlib.redirect_stderr(io.StringIO()):
                     self.assertEqual(uc.main(["--state", str(path), "narrate"]), 2)
                 self.assertEqual(path.read_text(), text)
+
+    def test_an_unreadable_state_holds_outreach_but_never_a_reply(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.json"
+            path.write_text("{broken")
+            for text in ("{broken", "[]", "[" * 100_000, '{"moment_flags": ["x"]}',
+                         '{"computed_at": "x"}', '{"forecast": null}',
+                         '{"moment_flags": {"serious_bad_news": "x"}}',
+                         '{"moment_flags": {"serious_bad_news": NaN}}', None):
+                if text is None:  # a folder where the file should be
+                    path.unlink()
+                    path.mkdir()
+                else:
+                    path.write_text(text)
+                for kind, code in (("proactive", 3), ("reply", 0)):
+                    with contextlib.redirect_stdout(io.StringIO()):
+                        self.assertEqual(uc.main(
+                            ["--state", str(path), "gate", "--kind", kind]), code,
+                            (text or "folder")[:40])
 
     def test_update_adds_unless_told_to_replace(self):
         with tempfile.TemporaryDirectory() as tmp:

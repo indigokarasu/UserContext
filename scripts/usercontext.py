@@ -383,6 +383,23 @@ def validate_snapshot(raw) -> dict:
     return dict(raw)
 
 
+def is_heavy(sig: dict) -> bool:
+    """Grief, or news as serious as that."""
+    return sig["mood"] == "grieving" or sig["outcome"] == "serious_bad_news"
+
+
+def turns(mood: str, heavy: bool) -> set[str]:
+    """The moods that speak against this one. Support arrives because of a
+    loss, so kindness never counts against grief or serious news, and nothing
+    turns grief around in a day. Good news about the same thing does turn
+    serious news."""
+    if mood == "grieving":
+        return set()
+    if mood in POSITIVE:
+        return NEGATIVE
+    return POSITIVE - {"connected"} if heavy else POSITIVE
+
+
 def aggregate(signals: list[dict], now: float, window_h: float = WINDOW_H,
               half_life_h: float = SIGNAL_HALF_LIFE_H):
     """Aggregate signals into mood dimensions.
@@ -395,7 +412,7 @@ def aggregate(signals: list[dict], now: float, window_h: float = WINDOW_H,
     {mood, topic, matter, confidence, sources, kinds}.
     """
     def turned(sig):
-        opposite = NEGATIVE if sig["mood"] in POSITIVE else POSITIVE
+        opposite = turns(sig["mood"], is_heavy(sig))
         return any(
             s["mood"] in opposite and s["topic"] == sig["topic"]
             and s["matter"] == sig["matter"]
@@ -438,7 +455,9 @@ def aggregate(signals: list[dict], now: float, window_h: float = WINDOW_H,
             weight *= SUPERSEDED
         key = (sig["mood"], sig["topic"], sig["matter"])
         group = groups.setdefault(
-            key, {"weights": [], "sources": set(), "kinds": set(), "last": 0.0})
+            key, {"weights": [], "sources": set(), "kinds": set(), "last": 0.0,
+                  "heavy": False})
+        group["heavy"] |= is_heavy(sig)
         group["last"] = max(group["last"], sig["ts"])
         group["weights"].append(weight)
         group["kinds"].add(sig["kind"])
@@ -456,7 +475,7 @@ def aggregate(signals: list[dict], now: float, window_h: float = WINDOW_H,
         dimensions.append({
             "mood": mood, "topic": topic, "matter": matter,
             "confidence": conf, "sources": sorted(group["sources"]),
-            "kinds": sorted(group["kinds"]),
+            "kinds": sorted(group["kinds"]), "heavy": group["heavy"],
         })
 
     # Conflict: positive and negative on one matter penalize each other,
@@ -465,7 +484,7 @@ def aggregate(signals: list[dict], now: float, window_h: float = WINDOW_H,
     # When one side came last, only the side it turned pays.
     before = [dict(d) for d in dimensions]
     for dim in dimensions:
-        opposite = NEGATIVE if dim["mood"] in POSITIVE else POSITIVE
+        opposite = turns(dim["mood"], dim["heavy"])
         conflict = max(
             (d["confidence"] for d in before
              if (d["topic"], d["matter"]) == (dim["topic"], dim["matter"])
@@ -490,10 +509,12 @@ def aggregate(signals: list[dict], now: float, window_h: float = WINDOW_H,
     # Within a named matter the newest side is how things stand.
     standing = {(d["topic"], d["matter"]) for d in dimensions if not d["overtaken"]}
     dimensions = [
-        {k: v for k, v in d.items() if k != "overtaken"} for d in dimensions
+        d for d in dimensions
         if not (d["overtaken"] and (d["topic"], d["matter"]) in standing)]
-    dimensions.sort(key=lambda d: -d["confidence"])
-    return dimensions[:3], skipped
+    # Good news elsewhere cannot crowd out grief.
+    dimensions.sort(key=lambda d: (not d["heavy"], -d["confidence"]))
+    return [{k: v for k, v in d.items() if k not in ("overtaken", "heavy")}
+            for d in dimensions[:3]], skipped
 
 
 def forecast(dimensions: list[dict], states: list[dict],
@@ -701,6 +722,8 @@ def proactive_gate(state: dict, now: float,
     """Hold or allow proactive outreach. Replies never call this."""
     reasons = live_moment_flags(state, now)
     fc = state.get("forecast", {})
+    if not isinstance(fc, dict):
+        raise Refused("the forecast is not readable")
     age_h = (now - state.get("computed_at", 0)) / 3600.0
     fresh = age_h <= POSTURE_MAX_AGE_H
     if fresh and not fc.get("abstained", True):
@@ -794,9 +817,12 @@ def load_state(path: Path) -> dict:
     if not path.exists():
         return {"schema": SCHEMA_VERSION, "computed_at": 0,
                 "underlying_states": [], "forecast": {"abstained": True}}
+    def refuse(_):
+        raise ValueError("not a number")
+
     try:
-        state = json.loads(path.read_text())
-    except ValueError:
+        state = json.loads(path.read_text(), parse_constant=refuse)
+    except (OSError, ValueError, RecursionError):
         state = None
     if not isinstance(state, dict):
         raise Refused(f"{path} is not readable as state; "
@@ -847,7 +873,17 @@ def main(argv=None) -> int:
     now = args.now if args.now is not None else time.time()
     path = Path(args.state)
     try:
-        state = load_state(path)
+        try:
+            state = load_state(path)
+        except Refused:
+            if args.cmd != "gate":
+                raise
+            if args.kind == "proactive":
+                # It may be hiding a hold, and silence is the safer mistake.
+                print(json.dumps({"decision": "hold",
+                                  "reasons": ["state_unreadable"]}))
+                return 3
+            state = {}
         if args.cmd == "update":
             raw = json.loads(Path(args.signals_file).read_text())
             signals = validate_signals(raw)
@@ -889,7 +925,10 @@ def main(argv=None) -> int:
             implications = [s for s in args.place_implications.split(",") if s]
             if not set(implications) <= PLACE_IMPLICATIONS:
                 raise Refused("place implications must be allowlisted tokens")
-            outcome = proactive_gate(state, now, implications)
+            try:
+                outcome = proactive_gate(state, now, implications)
+            except Exception:  # noqa: BLE001
+                outcome = {"decision": "hold", "reasons": ["state_unreadable"]}
             print(json.dumps(outcome, sort_keys=True))
             return 3 if outcome["decision"] == "hold" else 0
         elif args.cmd == "state":

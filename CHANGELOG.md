@@ -1,5 +1,29 @@
 # Changelog
 
+## [3.7.0] (2026-12-31)
+
+One agent can now use this to decide when to leave the owner alone. The daily run
+works as before, except on a day with a death or serious news in it.
+
+### Added
+- `scripts/world.py`, for an agent that gathers through the day. It writes one small
+  private file that says how to meet the owner and whether to hold unprompted messages.
+  `references/world.md` has the commands and the file format
+- Holds for grief and serious news: 18 hours from when the agent first saw it, or from
+  newer word of it. A kind message or good news elsewhere does not end one, and `clear`
+  does. News the owner has not opened holds nothing until they open it
+- Known places (`scripts/places.py`) that can ask for quiet. None are included.
+  Coordinates go in on stdin, stay in one private file, and are never printed
+- `world.py changed`, a cheap check for whether the calendar, mail, place, or
+  conversation moved since the last gather
+
+### Changed
+- Kind messages no longer count against grief or serious news. Three friends writing
+  after a death used to make the block less sure there had been one
+- Grief and serious news come first when there is only room for three moods
+- `gate --kind proactive` holds when the state file can't be read. It used to stop with
+  an error, which an agent could take for a yes
+
 ## [3.6.0] (2026-12-31)
 
 ### Added

@@ -72,8 +72,10 @@ matter, half weight and a penalty for a signal that a later one on the
 same matter turned around (both sides pay when neither came last),
 confidence caps of 0.50 for a single
 signal, 0.60 with no interaction signal, 0.70 overall. Below 0.35
-a dimension does not exist. Thin signal abstains, and abstaining is
-correct, not failure.
+a dimension does not exist. Grief is never turned around, and friends
+getting in touch does not turn serious news: they write because of it.
+Both come first when only three dimensions fit. Thin signal abstains,
+and abstaining is correct, not failure.
 
 Mindset axes, each 0 to 1: `energy`, `focus`, `social_appetite`,
 `stress_load`, `initiative_tolerance`, `warmth_need`. Computed by
@@ -121,9 +123,9 @@ state at once through the `state` command.
 - **Destination gate.** A trusted vehicle destination suppresses
   calendar destination inference. Already at the destination
   suppresses traffic and leave-by computation.
-- **Proactive gate.** Hold on a live moment flag, presence-only
-  guidance, low initiative tolerance, high stress with low tolerance, or place
-  implications. Holds defer discretionary outreach only. Replies
+- **Proactive gate.** Hold on a state file that can't be read, a live
+  moment flag, presence-only guidance, low initiative tolerance, high
+  stress with low tolerance, or place implications. Holds defer discretionary outreach only. Replies
   are never gated. Real conflicts, cancellations, hazards, and
   hard deadlines are the caller's standing rule, not this gate.
 - **Walls gate.** Input validation refuses contents, names,
@@ -161,8 +163,12 @@ usercontext.py --state context_state.json summary
 
 State is one JSON file, written atomically, mode 600, derived
 categories only. Gate hold exits 3. Refused input exits 2 and
-writes nothing. A state file that does not parse is refused here;
-`daily.py` sets it aside and starts fresh.
+writes nothing. A state file that does not parse is refused here, except by
+`gate`, which holds. `daily.py` sets it aside and starts fresh.
+
+An agent that gathers through the day can use `world.py` on top of this.
+It keeps grief and serious news in holds of their own and knows places:
+`references/world.md`.
 
 ## Corrections
 

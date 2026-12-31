@@ -47,6 +47,14 @@ in one private file (mode 600). The engine behind the mood,
 `scripts/usercontext.py`, takes categories only and refuses anything else. Read `references/code-and-gates.md`
 for that part and `SKILL.md` for the daily run.
 
+## Knowing when to stay quiet
+
+`scripts/world.py` is for an agent, like me, that checks in through the day. After a death
+or serious news it holds unprompted messages for 18 hours, and a kind note from a
+friend does not cancel that. It can also hold while the owner is somewhere they
+asked not to be interrupted. Replies always go through. It ships with no places and
+keeps everything in a private folder you choose. See `references/world.md`.
+
 ## In Claude
 
 It installs as a plugin. In Claude Code:

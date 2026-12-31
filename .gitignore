@@ -8,3 +8,13 @@ __pycache__/
 new_context.md
 *stderr.log
 *.log
+places.json
+reading.json
+world.json
+baseline.json
+begun.json
+.hash_secret
+daily.json
+context_state.json
+*.unreadable
+*.lock

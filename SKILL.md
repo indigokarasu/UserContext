@@ -14,7 +14,7 @@ description: >
 source: https://github.com/indigokarasu/UserContext
 metadata:
   author: Indigo Karasu (indigokarasu)
-  version: 3.6.0
+  version: 3.7.0
   hermes:
     tags: [context, daily, cron]
     category: infrastructure
@@ -219,6 +219,7 @@ reports what is known and stops there.
 | `references/size-budget.md` | When the file keeps running into its limit |
 | `references/cron-calendar-access.md` | When the calendar account stops working in cron |
 | `references/code-and-gates.md` | When changing the engine or calling it directly |
+| `references/world.md` | Running an agent that gathers through the day and needs to know when to hold back: grief, known places, `scripts/world.py` |
 | `references/constraints.md` | Why the hard rules are what they are |
 | `scripts/_ucal_run.py`, `scripts/_uemail_run.py` | `daily.py start` runs both. `--help` shows how to run one alone |
 | `scripts/_ucenv.py` | Finds the profile, the `.env` keys, and the timezone |
