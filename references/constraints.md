@@ -15,6 +15,9 @@
 - **No fabrication.** Empty calendar day → `No scheduled events`. No mood signal
   → `quiet (low signal)`. No location signal → `unknown`. A fabricated snapshot
   is worse than a thin one because the agent acts on it.
+- **Say what was cut and what was not checked.** An event dropped to save space
+  leaves its time behind, and a source that failed is named. A reader takes
+  silence for "nothing there".
 - **Mood is inferred from interaction, never from the calendar.** See
   `mood-inference.md`. This is the single most-violated rule in this skill's
   history.
@@ -27,8 +30,9 @@
 - **No meta-narration.** No "here's what I found." Just the snapshot.
 - **Touch only the `## Daily Context` block.** USER.md holds identity,
   preferences, and other sections owned by other skills. Overwriting them is data
-  loss. Patch from the `## Daily Context` heading to the next `##` or EOF, nothing
-  else.
+  loss. `daily.py` replaces the text from the `## Daily Context` heading to the end
+  mark it writes, and nothing else. A block from before there was a mark ends at
+  the first line this skill would not have written.
 
 ## Why the cron and the skill must be kept in sync
 

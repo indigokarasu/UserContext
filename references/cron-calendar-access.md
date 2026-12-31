@@ -1,8 +1,8 @@
 # Cron-Mode Calendar Access (Google Workspace)
 
-Bundled helpers: `scripts/_ucal_run.py` (3-day calendar pull with auto host-TZ
+Bundled helpers: `scripts/_ucal_run.py` (calendar pull with auto host-TZ
 window, account fallback, and cross-calendar dedup) and `scripts/_uemail_run.py`
-(recent Gmail outcome scan). Run both with the Hermes venv python (see
+(recent Gmail outcome scan). `daily.py start` runs both. Run both with the Hermes venv python (see
 Interpreter gotcha). They implement the inline pattern below; prefer them over
 hand-typed code so the fallback logic is not re-derived each run.
 

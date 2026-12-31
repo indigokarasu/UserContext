@@ -10,18 +10,18 @@ missing category; never abort. Read alongside `mood-inference.md`.
 | Field | Category | What it yields | If no source |
 |-------|----------|----------------|--------------|
 | Day bullets | SCHEDULE | Per-day events: title, time, location | `No scheduled events` (empty) / `No available calendar data` (error) / `No schedule source` (absent). Never fabricate. |
-| Mood: tone | INTERACTION | How the owner is communicating now | No tone dimension; fall back to OUTCOME, else `quiet (low signal)`. |
-| Mood: weight | OUTCOME | Discrete results that landed | No outcome dimension. |
+| Mood | INTERACTION (`tone`), then OUTCOME (`news`) | How the owner sounds; results they have seen | `unknown` when nothing with their tone was read, else `quiet (low signal)`. |
+| News | OUTCOME (`news`) | Results that landed, and whether they were seen | No News line. |
 | Location | SCHEDULE + STANDING | Current city, active travel | `unknown`. Do not assume home base. |
 | Standing context | STANDING | Ongoing situations (interpretation only) | Skip; do not block. |
-| Trajectory | (USER.md itself) | Yesterday's mood + location | First run: skip the comparison. |
+| Trajectory | (stored picture) | The last 7 days of findings | First run: nothing to compare with. |
 
 ## What can fill each category (examples, not a closed list)
 
 - **SCHEDULE:** a calendar (google-workspace / CalDAV / MCP); plus scheduling info
   embedded elsewhere — flight or reservation confirmations in mail or messages.
   For Google Calendar in cron mode, see `references/cron-calendar-access.md` for
-  the OAuth fallback pattern and the cron-compatible Python query template.
+  the account fallback. `daily.py start` does the pull.
 - **INTERACTION:** agent session history (`session_search`); **personal messaging
   channels — iMessage, Slack, WhatsApp, Signal, SMS, Discord, Telegram DMs**; the
   conversational texture of email threads.
@@ -65,7 +65,7 @@ for email bodies. Prefer the least-revealing accurate label: the agent needs the
 emotional read to calibrate tone, not the raw details that produced it. This also
 keeps the block small, which matters for the size cap (see SKILL.md, Size budget).
 
-See the Sensitivity section of `mood-inference.md` for handling difficult standing
+See Difficult subjects in `mood-inference.md` for handling difficult standing
 facts that messaging may surface.
 
 ## Degradation principle
@@ -75,7 +75,8 @@ produces a valid snapshot from whatever is present:
 
 - Rich setup (all categories, multiple channels): full snapshot.
 - INTERACTION only: empty/absent day bullets, mood from interaction tone, location `unknown`.
-- Nothing available: minimal honest snapshot (mood `unknown`, `No available data`).
+- Nothing available: minimal honest snapshot (mood `unknown`, `No available calendar data`,
+  and a Gaps line that says why).
 
 An honest thin snapshot always beats a fabricated rich one. The run must never
 abort because a source was empty or a category was absent.

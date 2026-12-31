@@ -313,7 +313,88 @@ class WeekView(unittest.TestCase):
         self.assertEqual(state["skipped"], 1)
 
 
+class Findings(unittest.TestCase):
+    """What a signal is worth, and what is kept between batches."""
+
+    def dims(self, *signals):
+        return uc.aggregate(uc.validate_signals(list(signals)), NOW)[0]
+
+    def test_named_outcome_in_email_counts_and_sets_the_mood(self):
+        dims = self.dims(sig(channel="email", affective=False, mood=None,
+                             outcome="rejection"))
+        self.assertEqual(dims[0]["mood"], "sad")
+
+    def test_unseen_outcome_moves_nothing(self):
+        self.assertEqual(self.dims(sig(engaged=False)), [])
+        self.assertEqual(len(self.dims(sig(engaged=None))), 1)
+
+    def test_everyday_mood_words_are_mapped(self):
+        self.assertEqual(self.dims(sig(mood="dejected"))[0]["mood"], "sad")
+
+    def test_text_booleans_and_wordy_matters_refused(self):
+        for bad in ({"affective": "false"}, {"engaged": "no"},
+                    {"matter": "divorce"}, {"outcome": "receipt"}):
+            with self.subTest(bad), self.assertRaises(uc.Refused):
+                uc.validate_signals([sig(**bad)])
+
+    def test_conflict_does_not_depend_on_order(self):
+        a, b = sig(id="a", mood="tense"), sig(id="b", mood="relieved")
+        strengths = lambda dims: {d["mood"]: d["confidence"] for d in dims}
+        self.assertEqual(strengths(self.dims(a, b)), strengths(self.dims(b, a)))
+
+    def test_later_signal_takes_over_the_matter(self):
+        dims = self.dims(sig(id="a", mood="anxious", ts=NOW - 20 * 3600),
+                         sig(id="b", mood="relieved", ts=NOW - 10 * 3600))
+        self.assertEqual([d["mood"] for d in dims], ["relieved"])
+
+    def test_no_play_while_the_strongest_mood_is_a_bad_one(self):
+        fc = uc.forecast(self.dims(
+            sig(id="a", mood="sad", strength=1.0), sig(id="b", mood="sad"),
+            sig(id="c", mood="connected", topic="friends")), [])
+        self.assertNotIn("play_back", fc["guidance"])
+
+    def test_batches_add_up_and_repeat_safely(self):
+        old = uc.validate_signals([sig(id="a"), sig(id=None, ts=NOW - 60)])
+        new = uc.validate_signals([sig(id="a", mood="sad"), sig(id=None, ts=NOW - 60),
+                                   sig(id="c", ts=NOW - 9 * 86400)])
+        merged = uc.merge_signals(old, new, NOW)
+        self.assertEqual(sorted(s["mood"] for s in merged), ["sad", "tense"])
+
+    def test_new_schedule_replaces_the_old_one(self):
+        def ev(i):
+            return sig(id=i, ts=NOW + 3600, kind="schedule", channel="calendar",
+                       mood=None)
+        merged = uc.merge_signals(uc.validate_signals([ev("a"), sig(id="t")]),
+                                  uc.validate_signals([ev("b")]), NOW)
+        self.assertEqual([s["id"] for s in merged], ["t", "b"])
+
+    def test_negative_age_and_text_flags_refused_in_a_snapshot(self):
+        for bad in ({"location_age_s": -5}, {"at_destination": "false"},
+                    {"vehicle_field_age_s": "10"}):
+            with self.subTest(bad), self.assertRaises(uc.Refused):
+                uc.validate_snapshot(bad)
+
+
 class Cli(unittest.TestCase):
+    def test_unreadable_state_is_refused_without_a_traceback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "state.json"
+            for text in ("{broken", "[]"):
+                path.write_text(text)
+                with contextlib.redirect_stderr(io.StringIO()):
+                    self.assertEqual(uc.main(["--state", str(path), "narrate"]), 2)
+                self.assertEqual(path.read_text(), text)
+
+    def test_update_adds_unless_told_to_replace(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state, f = Path(tmp) / "state.json", Path(tmp) / "s.json"
+            for extra, count in (([], 1), ([], 2), (["--replace"], 1)):
+                f.write_text(json.dumps([sig(id=f"s{count}{len(extra)}")]))
+                with contextlib.redirect_stdout(io.StringIO()):
+                    uc.main(["--state", str(state), "--now", str(NOW), "update",
+                             "--signals-file", str(f), *extra])
+                self.assertEqual(len(json.loads(state.read_text())["signals"]), count)
+
     def test_update_show_gate_roundtrip(self):
         with tempfile.TemporaryDirectory() as tmp:
             state = str(Path(tmp) / "context_state.json")

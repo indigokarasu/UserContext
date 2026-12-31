@@ -46,6 +46,7 @@ class Gmail:
         return Call(lambda: {"messages": [{"id": i} for i in CFG["mail"]]})
     def get(self, id=None, **kw):
         return Call(lambda: {"internalDate": str(CFG["mail"][id]),
+            "labelIds": CFG["labels"].get(id, []), "snippet": "preview",
             "payload": {"headers": [{"name": "Subject", "value": id}]}})
 
 def get_service(*a, **kw): return Calendar()
@@ -63,7 +64,7 @@ class HelperCase(unittest.TestCase):
         self.query_file = self.home / "query"
 
     def run_script(self, name, *args, operator="own", family="fam", **cfg):
-        full = {"fail": [], "events": {}, "mail": {},
+        full = {"fail": [], "events": {}, "mail": {}, "labels": {},
                 "query_file": str(self.query_file), **cfg}
         # HOME too: the calendar helper also looks in ~/.hermes/scripts, and a
         # real google_auth_mcp there would replace the stub.
@@ -141,7 +142,71 @@ class CalendarHelper(HelperCase):
         self.assertEqual(out["today"], ["No scheduled events"])
 
 
+    def test_things_the_owner_is_not_doing_are_left_out(self):
+        def invite(name, **kw):
+            return {**self.timed(0, 9, 0, 10), "summary": name, **kw}
+        me = {"email": "own", "responseStatus": "declined"}
+        out = self.run_script("_ucal_run.py", events={"own": [
+            invite("Declined", attendees=[me]),
+            invite("Office", eventType="workingLocation"),
+            invite("Kept", attendees=[{**me, "responseStatus": "accepted"}])]})
+        self.assertEqual(out["today"], ["Kept, 09:00"])
+
+    def test_structured_events_name_the_calendar_and_its_state(self):
+        out = self.run_script("_ucal_run.py", "--events", fail=["fam"],
+                              events={"own": [{**self.timed(3, 9, 3, 10), "id": "x"}]})
+        self.assertEqual(out["calendars"], {"own": "ok", "shared": "failed"})
+        self.assertEqual(out["from"], str(self.day(-1)))
+        self.assertEqual(out["to"], str(self.day(8)))
+        self.assertEqual((out["events"][0]["id"], out["events"][0]["calendar"]),
+                         ("x", "own"))
+
+
+class Start(HelperCase):
+    """daily.py start and run through the real helpers."""
+
+    def test_start_then_run(self):
+        now = datetime.now(TZ)
+        begin = now.replace(hour=9, minute=0, second=0, microsecond=0)
+        out = self.run_script(
+            "daily.py", "start", fail=["fam"],
+            events={"own": [{"id": "a", "summary": "Client review",
+                             "start": {"dateTime": begin.isoformat()},
+                             "end": {"dateTime": (begin + timedelta(hours=1)).isoformat()}}]},
+            mail={"Update": int((time.time() - 3600) * 1000),
+                  "Sale": int((time.time() - 3600) * 1000)},
+            labels={"Update": ["UNREAD"], "Sale": ["CATEGORY_PROMOTIONS"]})
+        self.assertIn("09:00-10:00 Client review", " ".join(out["events"]))
+        self.assertEqual([(m["subject"], m["unread"]) for m in out["mail"]],
+                         [("Update", True)])
+        self.assertIn("shared calendar failed", " ".join(out["notes"]))
+        found = self.home / "in.json"
+        found.write_text("{}")
+        env = {**os.environ, "HERMES_HOME": str(self.home), "OCAS_TZ": str(TZ)}
+        subprocess.run([sys.executable, str(SCRIPTS / "daily.py"), "run",
+                        "--input", str(found)], env=env, check=True,
+                       capture_output=True)
+        text = (self.home / "memories" / "USER.md").read_text()
+        self.assertIn("- 09:00-10:00 Client review", text)
+        self.assertIn("shared calendar could not be read", text)
+
+    def test_start_without_google(self):
+        (self.home / "scripts" / "google_auth_mcp.py").unlink()
+        out = self.run_script("daily.py", "start")
+        self.assertTrue(any(n.startswith("calendar:") for n in out["notes"]))
+        self.assertTrue(any(n.startswith("email:") for n in out["notes"]))
+        self.assertIsNone(out["mail"])
+
+
 class EmailHelper(HelperCase):
+    def test_local_time_unread_and_preview(self):
+        ms = int(time.time() * 1000) - 60_000
+        rows = self.run_script("_uemail_run.py", "--snippets", mail={"a": ms},
+                               labels={"a": ["UNREAD"]})["messages"]
+        want = datetime.fromtimestamp(ms / 1000, TZ).strftime("%Y-%m-%d %H:%M")
+        self.assertEqual((rows[0]["local"], rows[0]["unread"], rows[0]["snippet"]),
+                         (want, True, "preview"))
+
     def test_window_is_the_requested_hours(self):
         self.run_script("_uemail_run.py", "--hours", "48")
         since = int(re.fullmatch(r"after:(\d+)",

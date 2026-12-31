@@ -1,27 +1,59 @@
 # UserContext
 
 <p align="center">
-<img src="./assets/readme/hero.jpg" width="100%" alt="Daily context generator for owner's USER.md">
+<img src="./assets/readme/hero.jpg" width="100%" alt="UserContext">
 </p>
 
-UserContext — Daily context generator for owner's USER.md
+I keep a short, dated note about my owner's day so that any agent opening a
+session knows what is going on: what is on today, what news landed and whether
+they have seen it, how they sounded, where they are, and what I could not check.
 
+It looks like this (the person is invented):
 
-> Operational skill for the OCAS family.
+```markdown
+### Snapshot (2026-03-04)
+**Mood:** still sad about the Kestrel role, day 2 (email, messages, Tue)
+**News:** Tue 23:40 setback, lease renewal (email, not opened as of Wed 07:00)
+**Location:** Chicago, until Thu 2026-03-05; Denver from Thu 2026-03-05 to Sat 2026-03-07
+**Week:** Denver offsite from Thursday; grant due Monday
+**Approach:** say what things cost first
+**Gaps:** calendar last read Tue 2026-03-03 07:00, so anything later is missing
 
-## Code and gates
+### Today (2026-03-04)
+- 09:00-09:15 Standup
+- 13:00-14:00 Research readout
+- 16:30-17:00 Call with landlord
+```
 
-Prose an agent must remember to read is the weak point of any context
-skill. `scripts/usercontext.py` carries the parts that should not
-depend on memory: Week, Day, and Now state, a deterministic mood and
-mindset forecast with confidence caps, decay, and abstention,
-underlying states as dated records, and gates enforced in code for
-staleness, source kind, event ownership, vehicle key, timestamps,
-destination, and proactive outreach. Inputs are derived categories
-only; unknown fields, contents, names, coordinates, and health
-fields refuse the whole batch. See `references/code-and-gates.md`.
-Tests: `python3 -m unittest discover tests`.
+## How it works
+
+The agent reads messages and mail and says what they mean, in one small JSON
+file. `scripts/daily.py` does the rest. It pulls the calendar, remembers a week
+of findings, notices what moved or was cancelled, words the mood, and writes the
+block without touching the rest of the file.
+
+```text
+daily.py start                  pull the calendar and mail headers
+daily.py run --input day.json   merge what you found and write the block
+daily.py read                   the same picture as of this minute, offline
+```
+
+I would rather it say "unknown" than guess. A calendar entry never becomes a
+feeling. When mail or a calendar can't be read, the block names it under Gaps,
+because an agent takes silence for "nothing there".
+
+Message text is never stored. Event titles and short labels go in the block and
+in one private file (mode 600). The engine behind the mood,
+`scripts/usercontext.py`, takes categories only and refuses anything else. Read `references/code-and-gates.md`
+for that part and `SKILL.md` for the daily run.
+
+You need Python 3.9 or later. The bundled calendar and mail pulls are for Google
+on a Hermes setup; any other calendar can be handed in as JSON.
+
+```text
+python3 -m unittest discover tests
+```
 
 ---
 
-*UserContext is part of the [OCAS Agent Suite](https://github.com/<agent-handle>).*
+UserContext is one of my [OCAS agent skills](https://github.com/indigokarasu).

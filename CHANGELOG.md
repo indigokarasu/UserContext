@@ -1,5 +1,48 @@
 # Changelog
 
+## [3.4.0] (2026-12-31)
+
+The daily steps now run code. Before this, an agent followed eight steps of prose,
+rebuilt the picture from nothing each morning, and never called the engine.
+
+### Added
+- `scripts/daily.py`. `start` pulls the calendar and mail headers and prints what is
+  known. `run` takes one JSON file of findings, writes the block, and checks it.
+  `read` prints the picture for the current minute without a network, so a missed run
+  no longer leaves yesterday under "Today". `forget` drops a finding that was wrong
+- A week of memory. The block can say `still sad about X, day 2` or `now relieved
+  about X, was anxious`
+- News in its own line, with mail the owner has not opened marked as such. Unopened
+  news no longer counts as a mood
+- What moved or was cancelled since the last run, events up to 7 days ahead, end
+  times, overlaps, and whose calendar an event is on
+- A Gaps line for sources that failed. When a calendar fails, the last good copy stays
+  and is dated
+- `_ucal_run.py --events` and `_uemail_run.py --snippets`
+- Tests run on every push (`.github/workflows/tests.yml`)
+- `outcome` and `matter` fields for engine signals. Name what landed (`rejection`,
+  `approval`) and the code picks the mood
+
+### Changed
+- `usercontext.py update` adds to earlier signals. `--replace` is the old behavior
+- Signals halve in weight every 24 hours. It was 12, and a 07:00 run forgot everything
+  from before about 18:30 the day before
+- How the owner asked to be treated during a standing state (`cost_up_front`) now
+  holds on quiet days too
+- Playful guidance needs the strongest mood to be a good one
+- The block ends with a mark, so notes added under it are kept
+- SKILL.md is less than half its old length
+
+### Fixed
+- Declined invites and working-location markers were listed as plans
+- A day with more than 3 events dropped the rest without a word. All of them show now,
+  or their times do
+- Email with a clear result, such as a rejection, was ignored unless marked affective
+- Text such as `"false"` counted as true, negative ages counted as fresh, and an
+  unreadable state file ended in a traceback
+- The penalty for mixed signals depended on their order
+- The profile's own `google_auth_mcp` now wins over the shared one, as its comment said
+
 ## [3.3.1] (2026-12-30)
 
 ### Fixed

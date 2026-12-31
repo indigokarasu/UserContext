@@ -13,12 +13,13 @@ fields, content fields, names, coordinates, and health fields refuse
 the whole batch. State and logs hold categories, counts, and reason
 tokens, never message text, subjects, addresses, or coordinates.
 
-No dependencies beyond the standard library.
+No dependencies beyond the standard library. `daily.py` is the everyday way
+in; it calls this module and keeps the calendar and the printed block.
 
 CLI:
-  usercontext.py --state context_state.json update --signals-file s.json
+  usercontext.py --state context_state.json update --signals-file s.json [--replace]
   usercontext.py --state context_state.json show [--depth week|day|now]
-  usercontext.py --state context_state.json narrate [--compact]
+  usercontext.py --state context_state.json narrate
   usercontext.py --state context_state.json now --snapshot-file n.json
   usercontext.py --state context_state.json gate --kind proactive|reply
   usercontext.py --state context_state.json state set|correct|close SLUG
@@ -43,7 +44,7 @@ SCHEMA_VERSION = 1
 
 SIGNAL_FIELDS = {
     "id", "ts", "kind", "channel", "topic", "mood", "strength",
-    "confidence", "engaged", "affective",
+    "confidence", "engaged", "affective", "outcome", "matter",
 }
 SIGNAL_KINDS = {"interaction", "outcome", "schedule", "location", "standing"}
 # Schedule and location are context. They size a dimension raised by
@@ -63,10 +64,34 @@ MOODS = {
 }
 POSITIVE = {"calm", "relieved", "connected", "curious", "energized", "proud"}
 NEGATIVE = {"tense", "frustrated", "sad", "grieving", "anxious", "tired"}
-# Transactional traffic is not emotional evidence.
-TRANSACTIONAL = {
-    "receipt", "security_alert", "shipping", "booking_confirmation",
-    "password_reset", "notification",
+# Everyday words an agent reaches for, mapped onto the list above.
+MOOD_ALIASES = {
+    "dejected": "sad", "defeated": "sad", "disappointed": "sad",
+    "down": "sad", "lonely": "sad", "hurt": "sad",
+    "worried": "anxious", "nervous": "anxious", "scared": "anxious",
+    "stressed": "tense", "overwhelmed": "tense", "impatient": "frustrated",
+    "angry": "frustrated", "annoyed": "frustrated", "exhausted": "tired",
+    "burned_out": "tired", "excited": "energized", "optimistic": "energized",
+    "anticipatory": "energized", "determined": "energized",
+    "playful": "energized", "happy": "energized", "focused": "curious",
+    "engaged": "curious", "creative": "curious", "relaxed": "calm",
+    "content": "calm", "grateful": "connected", "loved": "connected",
+    "comforted": "connected", "grief": "grieving",
+}
+# What landed, and the mood it is weak evidence for. The agent names the
+# event; the code picks the mood, so two runs cannot disagree about it.
+OUTCOME_MOODS = {
+    "good_news": "energized", "offer": "energized",
+    "advanced_stage": "energized", "opportunity": "curious",
+    "recognition": "proud", "completion": "proud",
+    "friend_reached_out": "connected", "invitation": "connected",
+    "support_received": "connected", "problem_resolved": "relieved",
+    "approval": "relieved", "bad_news": "sad", "rejection": "sad",
+    "serious_bad_news": "sad", "loss": "grieving",
+    "setback": "frustrated", "cancellation": "frustrated",
+    "delay": "frustrated", "conflict": "frustrated",
+    "deadline_missed": "frustrated", "deadline_pressure": "tense",
+    "unexpected_bill": "anxious", "uncertain_result": "anxious",
 }
 
 STATE_FIELDS = {
@@ -129,7 +154,10 @@ GUIDANCE_TOKENS = REGISTER_EFFECTS | {
 
 WINDOW_H = 36.0            # signals older than this do not aggregate
 WEEK_WINDOW_H = 24.0 * 7
-SIGNAL_HALF_LIFE_H = 12.0
+# A morning run must still see yesterday morning. At 12 hours, a clear signal
+# was gone after 12.5 hours, so a 07:00 run knew nothing from before 18:30.
+SIGNAL_HALF_LIFE_H = 24.0
+SUPERSEDED = 0.5           # weight left when a later signal turned the matter
 WEEK_HALF_LIFE_H = 72.0    # the week view must outlast a day or two
 DAY_AHEAD_H = 48.0
 POSTURE_HALF_LIFE_H = 6.0
@@ -176,6 +204,22 @@ def _is_slug(value) -> bool:
     )
 
 
+def _is_matter(value) -> bool:
+    """An opaque token that ties signals about one thing together. It must
+    not be able to carry a word, so only m plus eight hex digits passes."""
+    return (isinstance(value, str) and len(value) == 9 and value[0] == "m"
+            and all(c in "0123456789abcdef" for c in value[1:]))
+
+
+def _flag(sig, field, i, default):
+    value = sig.get(field, default)
+    if value is None:
+        return default
+    if not isinstance(value, bool):
+        raise Refused(f"signal {i} {field} must be true or false")
+    return value
+
+
 def _num(value, lo, hi, field):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise Refused(f"{field} must be a number")
@@ -207,6 +251,13 @@ def validate_signals(raw) -> list[dict]:
         if topic not in TOPICS:
             raise Refused(f"signal {i} topic not allowed")
         mood = sig.get("mood")
+        outcome = sig.get("outcome")
+        if outcome is not None:
+            if kind != "outcome" or outcome not in OUTCOME_MOODS:
+                raise Refused(f"signal {i} outcome not allowed")
+            mood = mood or OUTCOME_MOODS[outcome]
+        if isinstance(mood, str):
+            mood = MOOD_ALIASES.get(mood, mood)
         if mood is not None and mood not in MOODS:
             raise Refused(f"signal {i} mood not allowed")
         if kind in CONTEXT_KINDS and mood is not None:
@@ -216,6 +267,9 @@ def validate_signals(raw) -> list[dict]:
         sid = sig.get("id")
         if sid is not None and not _is_slug(str(sid)):
             raise Refused(f"signal {i} id must be a slug or hash token")
+        matter = sig.get("matter")
+        if matter is not None and not _is_matter(matter):
+            raise Refused(f"signal {i} matter must be m plus 8 hex digits")
         out.append({
             "id": sid,
             "ts": _num(sig.get("ts"), 0, 4102444800, f"signal {i} ts"),
@@ -225,10 +279,33 @@ def validate_signals(raw) -> list[dict]:
             "mood": mood,
             "strength": _num(sig.get("strength", 0.7), 0, 1, f"signal {i} strength"),
             "confidence": _num(sig.get("confidence", 1.0), 0, 1, f"signal {i} confidence"),
-            "engaged": bool(sig.get("engaged", False)),
-            "affective": bool(sig.get("affective", False)),
+            # True seen, False not seen yet, None not known.
+            "engaged": _flag(sig, "engaged", i, None),
+            "affective": _flag(sig, "affective", i, False),
+            "outcome": outcome,
+            "matter": matter,
         })
     return out
+
+
+def _signal_key(sig: dict) -> str:
+    """The id, or a stable stand-in made of the derived fields."""
+    if sig["id"] is not None:
+        return str(sig["id"])
+    return "|".join(str(sig[f]) for f in
+                    ("ts", "kind", "channel", "topic", "mood", "matter"))
+
+
+def merge_signals(old: list[dict], new: list[dict], now: float) -> list[dict]:
+    """Add a batch to what is remembered. The same id is replaced, anything
+    past the week is dropped, and a batch that carries schedule or location
+    replaces the remembered ones, since a cancelled event sends no signal."""
+    fresh_context = {s["kind"] for s in new} & CONTEXT_KINDS
+    kept = {_signal_key(s): s for s in old if s["kind"] not in fresh_context}
+    kept.update({_signal_key(s): s for s in new})
+    floor = now - WEEK_WINDOW_H * 3600
+    return sorted((s for s in kept.values() if s["ts"] >= floor),
+                  key=lambda s: s["ts"])
 
 
 def validate_state_record(raw) -> dict:
@@ -295,9 +372,14 @@ def validate_snapshot(raw) -> dict:
     place = raw.get("place_category")
     if place is not None and place not in PLACE_CATEGORIES:
         raise Refused(f"place_category must be one of {sorted(PLACE_CATEGORIES)}")
-    for flag in MOMENT_FLAGS_MAX_AGE_H:
-        if flag in raw and not isinstance(raw[flag], bool):
+    for flag in (*MOMENT_FLAGS_MAX_AGE_H, "destination_set",
+                 "at_destination", "phone_moving_driving_speed",
+                 "asked_about_vehicle"):
+        if raw.get(flag) is not None and not isinstance(raw[flag], bool):
             raise Refused(f"{flag} must be true or false")
+    for age in ("driving_age_s", "location_age_s", "vehicle_field_age_s"):
+        if raw.get(age) is not None:
+            _num(raw[age], 0, 4102444800, age)
     return dict(raw)
 
 
@@ -305,11 +387,22 @@ def aggregate(signals: list[dict], now: float, window_h: float = WINDOW_H,
               half_life_h: float = SIGNAL_HALF_LIFE_H):
     """Aggregate signals into mood dimensions.
 
-    Recency decay, dedup by id, noisy-or per mood and topic,
-    same-topic positive/negative conflict penalty, confidence caps.
+    Recency decay, dedup by id, noisy-or per mood, topic, and matter,
+    positive/negative conflict penalty on one matter, confidence caps.
+    News the owner has not seen moves nothing. A later signal that turns a
+    matter around takes half the weight off the earlier ones.
     Returns (dimensions, skipped_count). Each dimension:
-    {mood, topic, confidence, sources}.
+    {mood, topic, matter, confidence, sources, kinds}.
     """
+    def turned(sig):
+        opposite = NEGATIVE if sig["mood"] in POSITIVE else POSITIVE
+        return any(
+            s["mood"] in opposite and s["topic"] == sig["topic"]
+            and s["matter"] == sig["matter"]
+            and sig["ts"] < s["ts"] <= now + FUTURE_SKEW_S
+            and not (s["kind"] == "outcome" and s["engaged"] is False)
+            for s in signals)
+
     seen = set()
     groups: dict[tuple, dict] = {}
     skipped = 0
@@ -328,8 +421,12 @@ def aggregate(signals: list[dict], now: float, window_h: float = WINDOW_H,
             seen.add(sig["id"])
         if sig["kind"] in CONTEXT_KINDS or sig["mood"] is None:
             continue  # context sizes, never creates
-        if sig["channel"] == "email" and not sig["affective"]:
+        if sig["channel"] == "email" and not sig["affective"] \
+                and sig["outcome"] is None:
             skipped += 1  # transactional mail is not evidence
+            continue
+        if sig["kind"] == "outcome" and sig["engaged"] is False:
+            skipped += 1  # nobody feels news they have not seen
             continue
         if sig["kind"] == "interaction":
             has_interaction = True
@@ -337,13 +434,18 @@ def aggregate(signals: list[dict], now: float, window_h: float = WINDOW_H,
             sig["strength"] * sig["confidence"]
             * 0.5 ** (max(age_h, 0.0) / half_life_h)
         )
-        key = (sig["mood"], sig["topic"])
-        group = groups.setdefault(key, {"weights": [], "sources": set()})
+        if turned(sig):
+            weight *= SUPERSEDED
+        key = (sig["mood"], sig["topic"], sig["matter"])
+        group = groups.setdefault(
+            key, {"weights": [], "sources": set(), "kinds": set(), "last": 0.0})
+        group["last"] = max(group["last"], sig["ts"])
         group["weights"].append(weight)
+        group["kinds"].add(sig["kind"])
         group["sources"].add(sig["channel"])
 
     dimensions = []
-    for (mood, topic), group in groups.items():
+    for (mood, topic, matter), group in groups.items():
         # Noisy-or: independent signals reinforce with diminishing returns.
         miss = 1.0
         for w in group["weights"]:
@@ -352,21 +454,32 @@ def aggregate(signals: list[dict], now: float, window_h: float = WINDOW_H,
         if len(group["weights"]) == 1:
             conf = min(conf, SINGLE_CAP)
         dimensions.append({
-            "mood": mood, "topic": topic, "confidence": conf,
-            "sources": sorted(group["sources"]),
+            "mood": mood, "topic": topic, "matter": matter,
+            "confidence": conf, "sources": sorted(group["sources"]),
+            "kinds": sorted(group["kinds"]),
         })
 
-    # Same-topic conflict: positive and negative on one topic penalize
-    # each other. Different topics may honestly coexist.
+    # Conflict: positive and negative on one matter penalize each other,
+    # both from the strengths before any penalty, so order cannot matter.
+    # Different matters may honestly coexist.
+    # When one side came last, only the side it turned pays.
+    before = [dict(d) for d in dimensions]
     for dim in dimensions:
         opposite = NEGATIVE if dim["mood"] in POSITIVE else POSITIVE
         conflict = max(
-            (d["confidence"] for d in dimensions
-             if d["topic"] == dim["topic"] and d["mood"] in opposite),
+            (d["confidence"] for d in before
+             if (d["topic"], d["matter"]) == (dim["topic"], dim["matter"])
+             and d["mood"] in opposite),
             default=0.0,
         )
-        if conflict:
+        last = groups[dim["mood"], dim["topic"], dim["matter"]]["last"]
+        others = max((groups[d["mood"], d["topic"], d["matter"]]["last"]
+                      for d in before
+                      if (d["topic"], d["matter"]) == (dim["topic"], dim["matter"])
+                      and d["mood"] in opposite), default=last)
+        if conflict and last <= others:
             dim["confidence"] *= 1.0 - 0.5 * conflict
+        dim["overtaken"] = dim["matter"] is not None and last < others
 
     cap = WORLD_CAP if has_interaction else NO_INTERACTION_CAP
     dimensions = [
@@ -374,6 +487,11 @@ def aggregate(signals: list[dict], now: float, window_h: float = WINDOW_H,
         for d in dimensions
     ]
     dimensions = [d for d in dimensions if d["confidence"] >= CONFIDENCE_FLOOR]
+    # Within a named matter the newest side is how things stand.
+    standing = {(d["topic"], d["matter"]) for d in dimensions if not d["overtaken"]}
+    dimensions = [
+        {k: v for k, v in d.items() if k != "overtaken"} for d in dimensions
+        if not (d["overtaken"] and (d["topic"], d["matter"]) in standing)]
     dimensions.sort(key=lambda d: -d["confidence"])
     return dimensions[:3], skipped
 
@@ -412,7 +530,10 @@ def forecast(dimensions: list[dict], states: list[dict],
         guidance.add("company_over_logistics")
     if axes["initiative_tolerance"] <= 0.30:
         guidance.add("presence_only")
-    if moods & {"connected", "curious", "energized"}:
+    # Dimensions come strongest first. One nice lunch in a bad week is no
+    # invitation to joke.
+    if moods & {"connected", "curious", "energized"} \
+            and dimensions[0]["mood"] in POSITIVE:
         guidance.add("play_back")
     for state in active:
         guidance.update(state.get("register_effects", []))
@@ -488,12 +609,21 @@ def live_moment_flags(state: dict, now: float) -> list[str]:
         and (now - set_at) / 3600.0 <= MOMENT_FLAGS_MAX_AGE_H[flag])
 
 
+def standing_effects(states: list[dict]) -> set[str]:
+    """How the owner asked to be treated while a state lasts. This holds on a
+    quiet day too: it rests on their own words, not on a mood. Presence-only
+    still needs a same-day signal, or one old remark would mute the agent."""
+    return {e for s in states if s.get("status") == "active"
+            for e in s.get("register_effects", [])} - {"presence_only"}
+
+
 def effective_guidance(state: dict, now: float) -> list[str]:
     """Guidance to act on now. Every reader goes through here, so a live
     moment flag wins over the stored forecast, a stale one, or none."""
     fc = state.get("forecast", {})
     if fc.get("abstained", True) or decayed_confidence(state, now) == 0.0:
-        guidance = {"ordinary_register"}
+        guidance = standing_effects(state.get("underlying_states", [])) \
+            & GUIDANCE_TOKENS or {"ordinary_register"}
     else:
         guidance = set(fc.get("guidance", []))
     if live_moment_flags(state, now):
@@ -610,6 +740,7 @@ def build_state(signals, states, now) -> dict:
         "schema": SCHEMA_VERSION,
         "computed_at": now,
         "expires_at": now + POSTURE_MAX_AGE_H * 3600,
+        "signals": signals,
         "underlying_states": states,
         "week": {
             "happened": rollup(signals, now, WEEK_WINDOW_H),
@@ -663,7 +794,14 @@ def load_state(path: Path) -> dict:
     if not path.exists():
         return {"schema": SCHEMA_VERSION, "computed_at": 0,
                 "underlying_states": [], "forecast": {"abstained": True}}
-    return json.loads(path.read_text())
+    try:
+        state = json.loads(path.read_text())
+    except ValueError:
+        state = None
+    if not isinstance(state, dict):
+        raise Refused(f"{path} is not readable as state; "
+                      "move it aside to start again")
+    return state
 
 
 def save_state(path: Path, state: dict) -> None:
@@ -688,6 +826,8 @@ def main(argv=None) -> int:
                         help="unix seconds, for tests")
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("update"); p.add_argument("--signals-file", required=True)
+    p.add_argument("--replace", action="store_true",
+                   help="forget earlier signals instead of adding to them")
     p = sub.add_parser("show"); p.add_argument("--depth", default="day",
                                                choices=["week", "day", "now"])
     sub.add_parser("narrate")
@@ -711,6 +851,8 @@ def main(argv=None) -> int:
         if args.cmd == "update":
             raw = json.loads(Path(args.signals_file).read_text())
             signals = validate_signals(raw)
+            if not args.replace:
+                signals = merge_signals(state.get("signals", []), signals, now)
             flags = state.get("moment_flags", {})
             state = build_state(signals, state.get("underlying_states", []), now)
             state["moment_flags"] = flags
